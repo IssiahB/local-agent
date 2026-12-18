@@ -345,6 +345,10 @@ def browser_click(ctx, element: str) -> str:
         loc, info = s.locate(element)
         pages_before = len(s.context.pages)
         try:
+            new_tab = loc.evaluate("e => ((e.closest('a') || {}).target || '') === '_blank'")
+        except Exception:
+            new_tab = False
+        try:
             loc.scroll_into_view_if_needed(timeout=5000)
             loc.click(timeout=8000)
         except Exception as e:
@@ -352,6 +356,9 @@ def browser_click(ctx, element: str) -> str:
                 loc.click(timeout=5000, force=True)  # something (e.g. a cookie banner) covers it
             else:
                 raise
+        deadline = time.monotonic() + (5 if new_tab else 0.4)
+        while len(s.context.pages) <= pages_before and time.monotonic() < deadline:
+            s.page.wait_for_timeout(100)  # lets Playwright process the new-tab event
         if len(s.context.pages) > pages_before:  # the click opened a new tab: follow it
             s._use(s.context.pages[-1])
             s.page.bring_to_front()
