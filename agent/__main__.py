@@ -1,0 +1,144 @@
+"""Command line entry point:  local-agent [gui|popup|chat|ask|doctor|setup-gmail]"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import shutil
+import sys
+
+from . import config as cfg
+
+
+def cmd_chat(args) -> int:
+    from .core import Agent
+    agent = Agent()
+    name = agent.config.get("agent.name")
+    print(f"{name} (local, {agent.config.get('llm.model')}). Type /quit to exit, /new for a new chat, "
+          f"/claude on|off, /think on|off.\n")
+    while True:
+        try:
+            text = input("you › ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if not text:
+            continue
+        if text in ("/quit", "/exit"):
+            return 0
+        if text == "/new":
+            agent.reset()
+            continue
+        if text.startswith(("/claude", "/think")):
+            key = "escalation.enabled" if text.startswith("/claude") else "agent.think"
+            agent.config.set(key, text.endswith("on"))
+            print(f"  {key} = {agent.config.get(key)}")
+            continue
+        print(f"{name} › ", end="", flush=True)
+        try:
+            agent.run(text)
+        except KeyboardInterrupt:
+            agent.stop()
+        print("\n")
+
+
+def cmd_ask(args) -> int:
+    from .core import Agent
+    Agent(reset_thoughts=False).run(" ".join(args.text))
+    print()
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    from .core import Agent
+    from .llm import LLMError
+    cfg.ensure_user_files()
+    conf = cfg.Config.load()
+    ok = True
+
+    def check(label, good, hint=""):
+        nonlocal ok
+        ok &= bool(good)
+        print(f"  {'✔' if good else '✘'} {label}" + ("" if good else f"  → {hint}"))
+
+    print("Local Agent doctor\n")
+    try:
+        from .llm import Ollama
+        models = Ollama(conf.get("llm.host")).ping()
+        check("Ollama is running", True)
+        for key in ("llm.model", "llm.vision_model"):
+            m = conf.get(key)
+            check(f"model {m} installed", any(x == m or x == f"{m}:latest" for x in models), f"ollama pull {m}")
+    except LLMError as e:
+        check("Ollama is running", False, str(e))
+    for tool_, why in (("xdotool", "desktop control"), ("wmctrl", "window list"), ("xclip", "clipboard"),
+                       ("notify-send", "notifications"), ("piper", "voice output"), ("claude", "Ask-Claude collaboration")):
+        check(f"{tool_} ({why})", shutil.which(tool_), "run install.sh, or see README")
+    for mod, why in (("PySide6", "GUI"), ("faster_whisper", "voice input"), ("sounddevice", "microphone")):
+        try:
+            __import__(mod)
+            check(f"python: {mod} ({why})", True)
+        except ImportError:
+            check(f"python: {mod} ({why})", False, "pip install -e '.[gui,voice]'")
+    from .plugins.gmail import _password
+    addr = conf.get("gmail.address")
+    check("Gmail configured", addr and _password(addr), "local-agent setup-gmail")
+    agent = Agent(conf, reset_thoughts=False)
+    print(f"\n  Plugins loaded: {', '.join(agent.registry.plugins)}")
+    for n, e in agent.registry.errors.items():
+        print(f"  ✘ plugin {n}: {e}")
+    print(f"  Files: {cfg.CONFIG_FILE}\n         {cfg.INTRO_FILE}\n         {cfg.MEMORY_FILE}\n         {cfg.THOUGHTS_FILE}")
+    return 0 if ok else 1
+
+
+def cmd_setup_gmail(args) -> int:
+    import keyring
+
+    from .plugins.gmail import KEYRING_SERVICE
+    cfg.ensure_user_files()
+    print("Gmail setup (read + drafts only; the agent can never send).\n"
+          "1. Turn on 2-Step Verification for your Google account.\n"
+          "2. Create an App Password at https://myaccount.google.com/apppasswords\n"
+          "3. Make sure IMAP is enabled: Gmail → Settings → Forwarding and POP/IMAP.\n")
+    addr = input("Gmail address: ").strip()
+    pw = getpass.getpass("App password (16 letters, input hidden): ").replace(" ", "")
+    import imaplib
+    try:
+        m = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=30)
+        m.login(addr, pw)
+        m.logout()
+    except Exception as e:
+        print(f"Login failed: {e}")
+        return 1
+    keyring.set_password(KEYRING_SERVICE, addr, pw)
+    text = cfg.CONFIG_FILE.read_text(encoding="utf-8")
+    import re
+    text = re.sub(r'(?m)^address\s*=\s*".*?"', f'address = "{addr}"', text, count=1)
+    cfg.CONFIG_FILE.write_text(text, encoding="utf-8")
+    print("✔ Logged in. Password saved in your system keyring; address saved in config.toml.")
+    return 0
+
+
+def main(argv=None) -> int:
+    import logging
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    p = argparse.ArgumentParser(prog="local-agent", description="Your personal local AI agent.")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("gui", help="open the chat window (default)")
+    sub.add_parser("popup", help="quick-ask popup (bind to a hotkey)")
+    sub.add_parser("chat", help="chat in the terminal")
+    a = sub.add_parser("ask", help="one-shot question from the terminal")
+    a.add_argument("text", nargs="+")
+    sub.add_parser("doctor", help="check that everything is installed")
+    sub.add_parser("setup-gmail", help="connect your Gmail (read + drafts)")
+    args = p.parse_args(argv)
+    if args.cmd in (None, "gui"):
+        from .ui.main_window import run_gui
+        return run_gui()
+    if args.cmd == "popup":
+        from .ui.popup import run_popup
+        return run_popup()
+    return {"chat": cmd_chat, "ask": cmd_ask, "doctor": cmd_doctor, "setup-gmail": cmd_setup_gmail}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

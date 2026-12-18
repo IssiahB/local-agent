@@ -1,0 +1,168 @@
+from agent import config as cfg
+
+
+def test_plugins_load(make_agent):
+    agent, _ = make_agent()
+    assert not agent.registry.errors, agent.registry.errors
+    for name in ("run_shell", "read_file", "write_file", "web_search", "fetch_page", "remember", "recall",
+                 "gmail_search", "gmail_draft", "ask_claude", "click_on", "type_text"):
+        assert name in agent.registry.tools
+
+
+def test_plain_answer_and_system_prompt(make_agent, fake_ollama):
+    agent, hooks = make_agent(agent__name="Nova")
+    fake_ollama.replies = [{"content": "Hello there", "thinking": "user greeted me"}]
+    assert agent.run("hi").strip() == "Hello there"
+    system = fake_ollama.requests[0]["messages"][0]["content"]
+    assert "You are **Nova**" in system and "remember" in system and "Ask-Claude collaboration is currently **OFF**" in system
+    assert fake_ollama.requests[0]["think"] is True
+    log = cfg.THOUGHTS_FILE.read_text()
+    assert "THINKING: user greeted me" in log and "ANSWER: Hello there" in log
+
+
+def test_auto_tool_runs_without_asking(make_agent, fake_ollama):
+    agent, hooks = make_agent()
+    fake_ollama.replies = [{"tool_calls": [("remember", {"fact": "Owner likes short answers"})]},
+                           {"content": "Noted."}]
+    agent.run("remember I like short answers")
+    assert not hooks.asked
+    assert "Owner likes short answers" in cfg.MEMORY_FILE.read_text()
+    # memory shows up in the next session's system prompt
+    fake_ollama.replies = [{"content": "hi"}]
+    agent.run("hello")
+    assert "Owner likes short answers" in fake_ollama.requests[-1]["messages"][0]["content"]
+
+
+def test_ask_permission_approved_and_denied(make_agent, fake_ollama, tmp_path):
+    target = tmp_path / "out.txt"
+    agent, hooks = make_agent(answer="yes")
+    fake_ollama.replies = [{"tool_calls": [("write_file", {"path": str(target), "content": "hi"})]}, {"content": "done"}]
+    agent.run("write it")
+    assert hooks.asked and target.read_text() == "hi"
+
+    agent2, hooks2 = make_agent(answer="no")
+    target2 = tmp_path / "nope.txt"
+    fake_ollama.replies = [{"tool_calls": [("write_file", {"path": str(target2), "content": "x"})]}, {"content": "ok"}]
+    agent2.run("write it")
+    assert not target2.exists()
+    tool_msg = [m for m in fake_ollama.requests[-1]["messages"] if m["role"] == "tool"][-1]
+    assert "DENIED" in tool_msg["content"]
+
+
+def test_session_always_allow(make_agent, fake_ollama, tmp_path):
+    agent, hooks = make_agent(answer="always")
+    for i in range(2):
+        fake_ollama.replies = [{"tool_calls": [("write_file", {"path": str(tmp_path / f"{i}.txt"), "content": "x"})]},
+                               {"content": "ok"}]
+        agent.run("go")
+    assert len(hooks.asked) == 1
+
+
+def test_shell_sudo_always_asks_even_if_auto(make_agent, fake_ollama):
+    agent, hooks = make_agent(answer="no", permissions__run_shell="auto")
+    fake_ollama.replies = [{"tool_calls": [("run_shell", {"command": "echo hi"})]},
+                           {"tool_calls": [("run_shell", {"command": "sudo rm -rf /tmp/x"})]},
+                           {"content": "ok"}]
+    agent.run("go")
+    assert len(hooks.asked) == 1 and "sudo" in hooks.asked[0][1]["command"]
+    assert hooks.asked[0][2].startswith("⚠")
+    tool_msgs = [m["content"] for m in fake_ollama.requests[-1]["messages"] if m["role"] == "tool"]
+    assert tool_msgs[0].startswith("exit code 0") and "DENIED" in tool_msgs[1]
+
+
+def test_deny_in_config_hides_tool(make_agent, fake_ollama):
+    agent, _ = make_agent(permissions__write_file="deny")
+    fake_ollama.replies = [{"content": "ok"}]
+    agent.run("hi")
+    names = [t["function"]["name"] for t in fake_ollama.requests[0]["tools"]]
+    assert "write_file" not in names and "read_file" in names
+
+
+def test_claude_tool_only_when_enabled(make_agent, fake_ollama, monkeypatch, tmp_path):
+    import shutil
+    fake = tmp_path / "claude"
+    fake.write_text('#!/bin/sh\necho \'{"result":"Use ripgrep.","session_id":"s1","is_error":false}\'\n')
+    fake.chmod(0o755)
+    agent, hooks = make_agent()
+    agent.config.set("escalation.command", str(fake))
+    fake_ollama.replies = [{"content": "ok"}]
+    agent.run("hi")
+    assert "ask_claude" not in [t["function"]["name"] for t in fake_ollama.requests[-1]["tools"]]
+    agent.config.set("escalation.enabled", True)
+    fake_ollama.replies = [{"tool_calls": [("ask_claude", {"request": "how to search fast?"})]}, {"content": "done"}]
+    agent.run("hard thing")
+    assert hooks.asked[-1][0] == "ask_claude"
+    tool_msg = [m for m in fake_ollama.requests[-1]["messages"] if m["role"] == "tool"][-1]
+    assert "Claude says:\nUse ripgrep." == tool_msg["content"]
+    assert agent._claude_session == "s1"
+
+
+def test_step_limit(make_agent, fake_ollama):
+    agent, _ = make_agent(agent__max_steps=2)
+    fake_ollama.replies = [{"tool_calls": [("recall", {"query": "x"})]}] * 2 + [{"content": "summary"}]
+    assert agent.run("loop").strip() == "summary"
+    assert "tools" not in fake_ollama.requests[-1]
+
+
+def test_unknown_tool_and_bad_args(make_agent, fake_ollama):
+    agent, _ = make_agent()
+    fake_ollama.replies = [{"tool_calls": [("nope", {}), ("recall", {})]}, {"content": "ok"}]
+    agent.run("x")
+    msgs = [m["content"] for m in fake_ollama.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "unknown" in msgs[0] and "missing required" in msgs[1]
+
+
+def test_user_plugin(make_agent, fake_ollama, tmp_path):
+    d = tmp_path / "plugs"
+    d.mkdir()
+    (d / "hello.py").write_text(
+        "from agent.plugins import tool\n"
+        "@tool(description='greet', params={'name': {'type': 'string'}}, permission='auto')\n"
+        "def greet(ctx, name):\n    return f'hi {name}'\n")
+    (d / "broken.py").write_text("raise ValueError('boom')\n")
+    agent, _ = make_agent(plugins__user_dir=str(d))
+    assert "greet" in agent.registry.tools and "broken" in agent.registry.errors
+    fake_ollama.replies = [{"tool_calls": [("greet", {"name": "Sam"})]}, {"content": "ok"}]
+    agent.run("x")
+    assert [m for m in fake_ollama.requests[-1]["messages"] if m["role"] == "tool"][-1]["content"] == "hi Sam"
+
+
+def test_history_trimming(make_agent, fake_ollama):
+    agent, _ = make_agent(llm__num_ctx=8192)
+    for i in range(30):
+        agent.history += [{"role": "user", "content": f"q{i} " + "x" * 400}, {"role": "assistant", "content": "a"}]
+    msgs = agent._messages()
+    assert 4 < len(msgs) < 50 and msgs[0]["role"] == "system" and "q29" in msgs[-2]["content"]
+
+
+def test_shell_and_files_tools(make_agent, tmp_path):
+    agent, _ = make_agent()
+    f = tmp_path / "a.txt"
+    f.write_text("one\ntwo\nthree\n")
+    t = agent.registry.tools
+    assert "2\ttwo" in t["read_file"].func(agent.ctx, str(f))
+    assert str(f) in t["find_files"].func(agent.ctx, str(tmp_path), "*.txt", "thr")
+    assert "Edited" in t["edit_file"].func(agent.ctx, str(f), "two", "TWO")
+    assert t["run_shell"].func(agent.ctx, "echo hi").startswith("exit code 0\nhi")
+    assert agent.ctx.permission_level(t["read_file"], {"path": "~/.ssh/id_rsa"})[0] == "ask!"
+
+
+def test_screen_locate_coordinate_mapping(make_agent, monkeypatch):
+    from agent.plugins import desktop
+    agent, _ = make_agent()
+    # 2 monitors side by side: virtual screen 3840x1080, image downscaled to 1280x360
+    monkeypatch.setattr(desktop, "screenshot", lambda w: ("img", (0, 0, 3840, 1080), (1280, 360)))
+    monkeypatch.setattr(desktop, "_vision", lambda ctx, prompt, img: '{"point_2d": [500, 250]}')
+    assert desktop._locate(agent.ctx, "button")[0] == (1920, 270)
+    monkeypatch.setattr(desktop, "_vision", lambda ctx, prompt, img: '{"bbox_2d": [100, 100, 300, 200]}')
+    assert desktop._locate(agent.ctx, "button")[0] == (768, 162)
+    agent.config.set("llm.vision_coords", "absolute")
+    monkeypatch.setattr(desktop, "_vision", lambda ctx, prompt, img: "[640, 180]")
+    assert desktop._locate(agent.ctx, "button")[0] == (1920, 540)
+    monkeypatch.setattr(desktop, "_vision", lambda ctx, prompt, img: '{"point_2d": null}')
+    assert desktop._locate(agent.ctx, "button")[0] is None
+
+
+def test_speakable_text():
+    from agent.voice import _speakable
+    assert _speakable("**Hi** see https://x.y/z\n```py\ncode\n```") == "Hi see a link (code omitted)"

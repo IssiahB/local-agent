@@ -1,0 +1,53 @@
+# Local Agent configuration. Edit freely; restart the agent to apply.
+# Location: ~/.config/local-agent/config.toml
+
+[agent]
+name = "Atlas"            # what the agent calls itself
+user_name = ""            # what it should call you (also editable in INTRODUCTION.md)
+max_steps = 15            # max tool calls per request before it stops and reports
+think = true              # Qwen3 "thinking" mode: smarter, a bit slower. Toggle in the GUI too.
+
+[llm]
+host = "http://127.0.0.1:11434"   # Ollama server
+model = "qwen3:8b"                # main reasoning / tool-calling model
+vision_model = "qwen3-vl:8b"      # used only when the agent looks at the screen
+# "norm1000": model returns coords in 0..1000 (Qwen3-VL). "absolute": pixel coords of the image sent (Qwen2.5-VL).
+vision_coords = "norm1000"
+num_ctx = 12288                   # context window (tokens). 8 GB VRAM: keep <= 16384
+temperature = 0.6
+keep_alive = "15m"                # keep model in VRAM this long after last use
+max_tool_output_chars = 6000
+
+[permissions]
+# Per-tool override: "auto" (no prompt), "ask" (confirm each time), "deny" (disabled).
+# Defaults are set by each plugin; uncomment to override.
+# run_shell = "ask"
+# read_file = "auto"
+# web_search = "auto"
+
+[plugins]
+# Built-in plugins to disable, e.g. ["desktop", "gmail"]
+disabled = []
+# Extra folder of your own plugins (*.py) — see README "Writing a plugin"
+user_dir = "~/.config/local-agent/plugins"
+
+[escalation]
+# Collaborate with Claude through your own Claude Code login (`claude` CLI). Off by default.
+# You can also flip this in the GUI. Every call still asks your permission.
+enabled = false
+command = "claude"
+timeout = 300
+# Tools Claude may use while helping (read-only by default). Claude never edits your files in this mode.
+allowed_tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
+
+[gmail]
+address = ""   # you@gmail.com. App password is stored in your system keyring (see README).
+
+[voice]
+stt_model = "base.en"      # faster-whisper model: tiny.en / base.en / small.en (CPU, int8)
+tts = "piper"              # "piper", "espeak", or "off"
+piper_voice = "~/.local/share/local-agent/voices/en_US-lessac-medium.onnx"
+speak_replies = false      # read every reply aloud
+
+[desktop]
+screenshot_max_width = 1280   # screenshots are downscaled before going to the vision model
