@@ -50,6 +50,12 @@ tts = "piper"              # "piper", "espeak", or "off"
 piper_voice = "~/.local/share/local-agent/voices/en_US-lessac-medium.onnx"
 speak_replies = false      # read every reply aloud
 
+[browser]
+# "auto": use your installed Google Chrome if found, else Playwright's Chromium. Or "chrome" / "chromium".
+channel = "auto"
+headless = false          # false = you can watch the browser window
+# The agent's browser has its own profile (logins stay saved) in ~/.local/share/local-agent/browser-profile
+
 [desktop]
 screenshot_max_width = 1280   # screenshots are downscaled before going to the vision model
 

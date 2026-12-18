@@ -1,0 +1,19 @@
+<!doctype html><html><head><title>Test Shop</title></head><body>
+<h1>Test Shop</h1>
+<div id="app">loading…</div>
+<form action="/results.html" method="get">
+  <label for="q">Search products</label><input id="q" name="q" placeholder="Search…">
+  <button type="submit">Search</button>
+</form>
+<label>Size <select id="size"><option>Small</option><option>Medium</option><option>Large</option></select></label>
+<label>Password <input type="password" id="pw"></label>
+<button id="buy" onclick="document.getElementById('status').innerText='ORDER PLACED'">Buy now</button>
+<p id="status"></p>
+<a href="/about.html">About us</a>
+<a href="/about.html" target="_blank">About (new tab)</a>
+<a href="/missing.html">Broken link</a>
+<script>
+  setTimeout(() => { document.getElementById('app').innerText = 'Rendered by JavaScript: 3 laptops in stock'; }, 100);
+  console.error('test console error');
+</script>
+</body></html>

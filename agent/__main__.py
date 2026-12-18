@@ -5,6 +5,7 @@ import argparse
 import getpass
 import shutil
 import sys
+from pathlib import Path
 
 from . import config as cfg
 
@@ -82,12 +83,17 @@ def cmd_doctor(args) -> int:
     if shutil.which("claude"):
         check("claude logged in", (claude_dir / ".credentials.json").exists() or (Path.home() / ".claude.json").exists(),
               "run `claude` once in a terminal and log in")
-    for mod, why in (("PySide6", "GUI"), ("faster_whisper", "voice input"), ("sounddevice", "microphone")):
+    for mod, why in (("PySide6", "GUI"), ("faster_whisper", "voice input"), ("sounddevice", "microphone"),
+                     ("playwright", "browser plugin")):
         try:
             __import__(mod)
             check(f"python: {mod} ({why})", True)
         except ImportError:
             check(f"python: {mod} ({why})", False, "pip install -e '.[gui,voice]'")
+    chrome = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+    pw_chromium = list((Path.home() / ".cache/ms-playwright").glob("chromium-*"))
+    check("browser for the browser plugin" + (" (Google Chrome)" if chrome else " (Playwright Chromium)" if pw_chromium else ""),
+          chrome or pw_chromium, "install Google Chrome, or: ~/.local/share/local-agent/venv/bin/playwright install chromium")
     from .plugins.gmail import _password
     addr = conf.get("gmail.address")
     check("Gmail configured", addr and _password(addr), "local-agent setup-gmail")

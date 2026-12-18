@@ -6,10 +6,12 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from importlib import resources
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QKeySequence, QShortcut, QTextCharFormat,
+                           QTextCursor)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QPlainTextEdit,
                                QPushButton, QSplitter, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
 
@@ -84,6 +86,7 @@ class MainWindow(QMainWindow):
         self.speaker = None
         self._dirty = True
         self._told_background = False
+        self._in_thinking = False
         self._build()
         self.apply_theme(self.theme)
         self.bridge.event.connect(self.on_event)
@@ -299,6 +302,7 @@ class MainWindow(QMainWindow):
         if not text or (self.worker and self.worker.isRunning()):
             return
         self.input.clear()
+        self._thought_header(text)
         self.transcript += [["user", text], ["assistant", ""]]
         self._dirty = True
         self._busy(True)
@@ -315,6 +319,10 @@ class MainWindow(QMainWindow):
 
     def _finished(self, text: str):
         self._busy(False)
+        secs = time.monotonic() - getattr(self, "_t0", time.monotonic())
+        n = getattr(self, "_tool_count", 0)
+        self._thought("\n✓ Done in " + f"{secs:.1f} s" + (f" · {n} tool call{'s' if n != 1 else ''}" if n else "")
+                      + "\n", "done")
         if self.transcript and self.transcript[-1][0] == "assistant" and not self.transcript[-1][1].strip() and text:
             self.transcript[-1][1] = text
         self._dirty = True
@@ -332,10 +340,16 @@ class MainWindow(QMainWindow):
             self.transcript[-1][1] += data
             self._dirty = True
         elif kind == "thinking":
-            self._append_thought(data)
+            if not self._in_thinking:
+                self._in_thinking = True
+                self._thought("\n💭 ", "label")
+            self._thought(data, "thinking")
         elif kind == "tool_start":
+            self._in_thinking = False
+            self._tool_count = getattr(self, "_tool_count", 0) + 1
             args = ", ".join(f"{k}={str(v)[:80]!r}" for k, v in data["args"].items())
-            self._append_thought(f"\n→ {data['name']}({args})\n")
+            self._thought(f"\n\n→ {data['name']}", "tool")
+            self._thought(f"({args})\n", "args")
             self.set_status(f"Using {data['name']}…", "busy")
             if self.transcript and self.transcript[-1][0] == "assistant" and not self.transcript[-1][1].strip():
                 self.transcript.pop()
@@ -343,19 +357,46 @@ class MainWindow(QMainWindow):
             self._dirty = True
         elif kind == "tool_end":
             r = " ".join(data["result"].split())
-            self._append_thought(f"  ← {r[:300]}{'…' if len(r) > 300 else ''}\n\n")
+            self._thought(f"   ← {r[:300]}{'…' if len(r) > 300 else ''}\n", "result")
             self.transcript.append(["assistant", ""])
             self._dirty = True
         elif kind == "status":
             self.set_status(str(data), "busy")
         elif kind == "error":
+            self._thought(f"\n⚠ {data}\n", "error")
             self.transcript.append(["error", str(data)])
             self._dirty = True
 
-    def _append_thought(self, text):
-        self.thoughts.moveCursor(QTextCursor.End)
-        self.thoughts.insertPlainText(text)
-        self.thoughts.moveCursor(QTextCursor.End)
+    def _fmt(self, style: str) -> QTextCharFormat:
+        p = self.p
+        color, bold, italic = {
+            "header": (p["accent"], True, False), "prompt": (p["text"], True, False), "label": (p["muted"], False, False),
+            "thinking": (p["muted"], False, True), "tool": (p["accent"], True, False), "args": (p["text"], False, False),
+            "result": (p["muted"], False, False), "done": (p["good"], True, False), "error": (p["bad"], True, False),
+        }.get(style, (p["text"], False, False))
+        f = QTextCharFormat()
+        f.setForeground(QColor(color))
+        f.setFontWeight(QFont.Bold if bold else QFont.Normal)
+        f.setFontItalic(italic)
+        return f
+
+    def _thought(self, text: str, style: str = "") -> None:
+        bar = self.thoughts.verticalScrollBar()
+        at_bottom = bar.value() >= bar.maximum() - 20
+        cur = QTextCursor(self.thoughts.document())
+        cur.movePosition(QTextCursor.End)
+        cur.insertText(text, self._fmt(style))
+        if at_bottom:
+            bar.setValue(bar.maximum())
+
+    def _thought_header(self, prompt: str) -> None:
+        """Start a clearly separated section in the thoughts panel for each request."""
+        self._t0, self._tool_count, self._in_thinking = time.monotonic(), 0, False
+        if not self.thoughts.document().isEmpty():
+            self._thought("\n" + "─" * 44 + "\n", "label")
+        short = " ".join(prompt.split())
+        self._thought(f"▶ {time.strftime('%H:%M')}  ", "header")
+        self._thought((short[:90] + ("…" if len(short) > 90 else "")) + "\n", "prompt")
 
     def _render(self):
         if not self._dirty:

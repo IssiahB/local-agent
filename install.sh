@@ -84,6 +84,14 @@ if [[ -n "$MODEL" && "$MODEL" != "qwen3:8b" ]]; then
   sed -i "s|^model = \".*\"|model = \"$MODEL\"|" "$HOME/.config/local-agent/config.toml"
 fi
 
+if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null; then
+  say "Google Chrome not found: downloading Chromium for the browser plugin (~170 MB)…"
+  "$VENV/bin/playwright" install chromium || warn "Chromium download failed; install Google Chrome instead."
+  sudo "$VENV/bin/playwright" install-deps chromium >/dev/null 2>&1 || true
+else
+  say "Browser plugin will use your Google Chrome (with its own separate profile)."
+fi
+
 if (( WITH_VOICE )); then
   say "Downloading voice models (Whisper base.en for listening, Piper 'lessac' for speaking)…"
   "$VENV/bin/python" -c "from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')" \

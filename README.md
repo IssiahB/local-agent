@@ -123,6 +123,26 @@ The password is stored in your system keyring, not in a file. The plugin connect
 with Gmail syntax (`is:unread newer_than:2d`), read messages without marking them read, and save **drafts** to
 your Drafts folder. It has no way to send mail, so you always press Send yourself.
 
+## Browser (Chrome, driven by the agent)
+
+The **browser** plugin opens a real Chrome window that you can watch. It uses its own separate profile in
+`~/.local/share/local-agent/browser-profile`, so it can't see your normal Chrome's passwords, bookmarks or
+history. Use it for sites that need JavaScript, logins, clicking or forms, and for testing your own website.
+
+- The agent sees each page as text plus a **numbered list** of buttons, links and fields, and acts by number:
+  `browser_click(5)`, `browser_type(1, "laptops", submit=true)`. It never has to guess page code.
+- **Logins:** when a site needs one, the agent asks you to log in yourself in its browser window. It stays
+  logged in after that. It refuses to type into password fields or enter card numbers.
+- **Permissions:** opening and reading pages runs automatically. Clicking and typing ask first. Buttons like
+  *Buy*, *Pay*, *Send*, *Delete* or *Submit* always ask.
+- **Website testing:** "Open localhost:3000, click through the pages and report any errors". Page JavaScript
+  errors are reported automatically, and `browser_screenshot(device="phone")` checks the mobile layout and saves
+  screenshots to `~/Pictures/agent-screenshots/`.
+- **Downloads** are saved to `~/Downloads`.
+
+It uses your installed Google Chrome. If Chrome isn't found, the installer downloads Playwright's Chromium,
+which is the same engine. Change this with `[browser] channel` in `config.toml`.
+
 ## Ask Claude (optional collaboration)
 
 The local model is good, but it's an 8B model. When the **Ask Claude** switch is on, the agent gets an
@@ -180,8 +200,7 @@ def weather(ctx, city: str) -> str:
 - Restart the agent. The new tool appears in its capability list automatically.
 - A plugin that crashes on load is skipped, and the error shows up in `local-agent doctor`.
 
-Built-in plugins are in [`agent/plugins/`](agent/plugins). Ideas for more: a Playwright browser driver,
-calendar (CalDAV or Google), Spotify or media keys, Home Assistant, and local document search (RAG).
+Built-in plugins are in [`agent/plugins/`](agent/plugins). Ideas for more: calendar (CalDAV or Google), Spotify or media keys, Home Assistant, and local document search (RAG).
 
 ## How it works
 
@@ -192,7 +211,7 @@ GUI / popup / CLI / voice
         │                 (max_steps per request, history trimmed to fit the context window)
    agent/llm.py   ── Ollama /api/chat (streaming, tools, thinking)
         │
-   agent/plugins/ ── shell · files · web · gmail · desktop (xdotool + vision) · memory · claude_collab · yours
+   agent/plugins/ ── shell · files · web · browser · gmail · desktop (xdotool + vision) · memory · claude_collab · yours
 ```
 
 The system prompt is built fresh for every request from:

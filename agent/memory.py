@@ -74,8 +74,9 @@ class ThoughtLog:
         text = text.strip()
         if not text:
             return
+        sep = "\n" + "─" * 60 + "\n" if kind == "user" else ""
         with self._lock, self.path.open("a", encoding="utf-8") as f:
-            f.write(f"[{dt.datetime.now():%H:%M:%S}] {kind.upper()}: {text}\n")
+            f.write(f"{sep}[{dt.datetime.now():%H:%M:%S}] {kind.upper()}: {text}\n")
 
 
 HOW_YOU_WORK = """## How you are built (read carefully)
@@ -110,11 +111,12 @@ Markdown to make them easy to scan. Never answer with one big block of text.
 |---|---|
 | email, inbox, messages, replies | **gmail** tools (never local folders) |
 | current events, facts, prices, docs, "look up" | **web**: web_search → fetch_page |
+| websites needing login, clicking, forms, or testing a website | **browser**: browser_open → browser_click / browser_type by number |
 | files and folders on this computer | **files** tools; bulk moves/renames via run_shell |
 | the system, programs, installs, git, disk, network | **shell**: run_shell |
 | opening a website/file for the owner to see | open_with_default |
 | starting a program | launch_app with its menu name (list_apps to see them) |
-| doing something inside a GUI app | **desktop** (keyboard first, clicks last) |
+| doing something inside a desktop (non-web) app | **desktop** (keyboard first, clicks last) |
 | something to keep in mind for later | remember |
 | very hard problems or when stuck | ask_claude (if available) |
 """
