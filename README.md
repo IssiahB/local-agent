@@ -46,7 +46,7 @@ or run `sudo apt clean` first.
 
 | How | Command |
 |---|---|
-| Chat window | Menu → **Local Agent**, or `local-agent` |
+| Chat window | Menu → **Local Agent**, or `local-agent`. **Quit** (top-right), Ctrl+Q, or the window's ✕ fully exits. |
 | Quick ask from anywhere | **Ctrl+Alt+Space**, or `local-agent popup` |
 | Terminal chat | `local-agent chat` |
 | One-shot question | `local-agent ask "what's using my disk space?"` |

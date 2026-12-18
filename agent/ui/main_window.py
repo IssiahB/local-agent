@@ -92,6 +92,9 @@ class MainWindow(QMainWindow):
         self.claude_cb.toggled.connect(self._toggle_claude)
         self.speak_cb = QCheckBox("Speak replies", checked=bool(conf.get("voice.speak_replies")))
         new_btn = QPushButton("New chat", clicked=self.new_chat)
+        quit_btn = QPushButton("Quit", clicked=self.quit_app)
+        quit_btn.setToolTip("Fully close the agent (Ctrl+Q). Reopen it from the menu.")
+        QShortcut(QKeySequence("Ctrl+Q"), self, activated=self.quit_app)
         files = QToolButton(text="Files ▾", popupMode=QToolButton.InstantPopup)
         menu = QMenu(files)
         for label, path in (("Introduction (who the agent is)", cfg.INTRO_FILE), ("Memory", cfg.MEMORY_FILE),
@@ -105,6 +108,7 @@ class MainWindow(QMainWindow):
         top.addStretch()
         top.addWidget(new_btn)
         top.addWidget(files)
+        top.addWidget(quit_btn)
 
         root = QVBoxLayout()
         root.addLayout(top)
@@ -121,18 +125,31 @@ class MainWindow(QMainWindow):
         self.tray = QSystemTrayIcon(app_icon(), self)
         m = QMenu()
         m.addAction("Show", self.showNormal)
-        m.addAction("Quit", QApplication.quit)
+        m.addAction("Quit", self.quit_app)
         self.tray.setContextMenu(m)
         self.tray.activated.connect(lambda r: self.showNormal() if r == QSystemTrayIcon.Trigger else None)
         self.tray.setToolTip(self.name)
         self.tray.show()
 
-    def closeEvent(self, e):  # close to tray if available
-        if getattr(self, "tray", None) and self.tray.isVisible():
+    def closeEvent(self, e):
+        # By default the window's X fully quits. Set [agent] close_to_tray = true to keep it running in the tray.
+        if self.agent.config.get("agent.close_to_tray") and getattr(self, "tray", None) and self.tray.isVisible():
             self.hide()
             e.ignore()
         else:
             e.accept()
+            self.quit_app()
+
+    def quit_app(self):
+        """Stop any running request and exit the whole app."""
+        self.agent.stop()
+        if self.speaker:
+            self.speaker.stop()
+        if self.worker and self.worker.isRunning():
+            self.worker.wait(3000)
+        if getattr(self, "tray", None):
+            self.tray.hide()
+        QApplication.quit()
 
     def _check_ollama(self):
         try:
