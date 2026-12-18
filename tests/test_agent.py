@@ -110,7 +110,7 @@ def test_unknown_tool_and_bad_args(make_agent, fake_ollama):
     fake_ollama.replies = [{"tool_calls": [("nope", {}), ("recall", {})]}, {"content": "ok"}]
     agent.run("x")
     msgs = [m["content"] for m in fake_ollama.requests[-1]["messages"] if m["role"] == "tool"]
-    assert "unknown" in msgs[0] and "missing required" in msgs[1]
+    assert "unknown" in msgs[0] and "needs 'query'" in msgs[1]
 
 
 def test_user_plugin(make_agent, fake_ollama, tmp_path):
@@ -269,3 +269,16 @@ def test_gmail_search_with_fake_imap(make_agent, monkeypatch):
     assert "[7] (unread)" in out and "[9] (unread)" not in out
     assert "Please pay invoice 42" in out and "Want to get lunch" in out
     assert all("PEEK" in f for f in FakeIMAP.fetches)       # never marks mail as read
+
+
+def test_repair_args():
+    from agent.core import repair_args
+    from agent.plugins import Tool
+    t = Tool("read_file", "", {"path": {"type": "string"}, "max_lines": {"type": "integer"}}, ["path"], None)
+    assert repair_args(t, {"file_path": "~/a", "max_lines": "5"}) == ({"path": "~/a", "max_lines": 5}, "")
+    assert repair_args(t, {"weird": "~/a"})[0] == {"path": "~/a"}
+    assert "needs 'path'" in repair_args(t, {})[1]
+    g = Tool("s", "", {"period": {"type": "string", "enum": ["today", "last_7_days", "any"]}}, [], None)
+    assert repair_args(g, {"period": "Today"})[0] == {"period": "today"}
+    assert repair_args(g, {"period": "last 7 days"})[0] == {"period": "last_7_days"}
+    assert "Choose one of" in repair_args(g, {"period": "fortnight"})[1]

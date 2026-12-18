@@ -34,5 +34,14 @@ def recall(ctx, query: str) -> str:
     permission="ask",
 )
 def forget(ctx, text: str) -> str:
-    n = ctx.memory.remove(text)
-    return f"Removed {n} memory line(s)."
+    text = text.strip()
+    hits = [e for e in ctx.memory.entries() if text.lower() in e.lower()]
+    if len(text) < 4:
+        return "Give at least 4 characters of the memory to forget."
+    if not hits:
+        return f"No memory contains '{text}'. Use recall to find the exact wording."
+    if len(hits) > 3:
+        return (f"'{text}' matches {len(hits)} memories; be more specific so only the wrong one is removed:\n"
+                + "\n".join(f"- {h}" for h in hits[:10]))
+    ctx.memory.remove(text)
+    return "Forgot:\n" + "\n".join(f"- {h}" for h in hits)

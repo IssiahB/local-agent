@@ -53,7 +53,8 @@ def ask_claude(ctx, request: str, working_dir: str = "~", continue_conversation:
     ctx.status("asking Claude…")
     ctx.think(f"Escalating to Claude: {request[:300]}")
     try:
-        p = subprocess.run(cmd, cwd=os.path.expanduser(working_dir or "~"), capture_output=True, text=True,
+        wd = os.path.expanduser(working_dir or "~")
+        p = subprocess.run(cmd, cwd=wd if os.path.isdir(wd) else os.path.expanduser("~"), capture_output=True, text=True,
                            timeout=int(conf.get("escalation.timeout", 300)), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return "Claude did not answer in time."

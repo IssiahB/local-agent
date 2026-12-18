@@ -214,10 +214,24 @@ def gmail_search(ctx, period: str = "any", unread_only: bool = False, sender: st
 
 @tool(
     description="Read one email by the id shown in gmail_search results (does not mark it as read).",
-    params={"email_id": {"type": "string"}, "max_chars": {"type": "integer", "description": "default 5000"}},
+    params={"email_id": {"type": "string", "description": "the number in [brackets] from gmail_search"},
+            "max_chars": {"type": "integer", "description": "default 5000"}},
     permission="auto", available=_configured,
 )
+def _uid(email_id) -> str | None:
+    m = re.fullmatch(r"\s*\[?\s*(\d+)\s*\]?\s*", str(email_id))
+    return m.group(1) if m else None
+
+
+_BAD_ID = ("'{}' is not an email id. Ids are the numbers in [brackets] at the start of each gmail_search "
+           "result, e.g. 4821. Run gmail_search first.")
+
+
 def gmail_read(ctx, email_id: str, max_chars: int = 5000) -> str:
+    uid = _uid(email_id)
+    if not uid:
+        return _BAD_ID.format(email_id)
+    email_id = uid
     with _imap(ctx) as m:
         m.select(_special_folder(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
         typ, data = m.uid("FETCH", str(email_id).strip("[]"), "(BODY.PEEK[])")
@@ -244,6 +258,15 @@ def gmail_read(ctx, email_id: str, max_chars: int = 5000) -> str:
 )
 def gmail_draft(ctx, body: str, to: str = "", subject: str = "", cc: str = "", reply_to_id: str = "") -> str:
     me = ctx.config.get("gmail.address")
+    if reply_to_id:
+        if not _uid(reply_to_id):
+            return _BAD_ID.format(reply_to_id)
+        reply_to_id = _uid(reply_to_id)
+    for label, field in (("to", to), ("cc", cc)):
+        bad = [a.strip() for a in field.split(",") if a.strip() and not re.search(r"[^@\s<>]+@[^@\s<>]+\.\w+", a)]
+        if bad:
+            return (f"'{', '.join(bad)}' in {label} is not an email address. Use gmail_search(sender='{bad[0]}') to "
+                    f"find their address, or ask the owner. For replies, pass reply_to_id instead of 'to'.")
     with _imap(ctx) as m:
         draft = EmailMessage()
         if reply_to_id:

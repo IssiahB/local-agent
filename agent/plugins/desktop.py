@@ -106,13 +106,17 @@ def click_on(ctx, target: str, double: bool = False, button: str = "left") -> st
 
 
 @tool(
-    description="Click at absolute screen coordinates.",
+    description="Click at exact screen coordinates (only ones you got from find_on_screen; never guess). "
+                "Prefer click_on, which finds the element for you.",
     params={"x": {"type": "integer"}, "y": {"type": "integer"}, "double": {"type": "boolean"},
             "button": {"type": "string", "enum": ["left", "right", "middle"]}},
     permission="ask", available=_has_display,
 )
 def click(ctx, x: int, y: int, double: bool = False, button: str = "left") -> str:
     b = {"left": 1, "middle": 2, "right": 3}.get(button, 1)
+    w, h = (int(v) for v in _xdo("getdisplaygeometry").split())
+    if not (0 <= int(x) < w and 0 <= int(y) < h):
+        return f"({x}, {y}) is off-screen (screen is {w}x{h}). Use click_on with a description instead of guessing coordinates."
     _xdo("mousemove", "--sync", int(x), int(y))
     _xdo("click", *(["--repeat", 2] if double else []), b)
     return f"{'Double-c' if double else 'C'}licked {button} at ({x}, {y})."
@@ -128,15 +132,57 @@ def type_text(ctx, text: str) -> str:
     return f"Typed {len(text)} characters."
 
 
+_KEY_NAMES = {
+    "enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escape", "tab": "Tab", "space": "space",
+    "spacebar": "space", "backspace": "BackSpace", "back": "BackSpace", "delete": "Delete", "del": "Delete",
+    "insert": "Insert", "home": "Home", "end": "End", "pageup": "Page_Up", "pgup": "Page_Up",
+    "pagedown": "Page_Down", "pgdn": "Page_Down", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+    "arrowup": "Up", "arrowdown": "Down", "arrowleft": "Left", "arrowright": "Right", "uparrow": "Up",
+    "downarrow": "Down", "leftarrow": "Left", "rightarrow": "Right", "capslock": "Caps_Lock",
+    "printscreen": "Print", "prtsc": "Print", "menu": "Menu",
+    "ctrl": "ctrl", "control": "ctrl", "alt": "alt", "option": "alt", "shift": "shift",
+    "super": "super", "win": "super", "windows": "super", "meta": "super", "cmd": "super", "command": "super",
+    "plus": "plus", "minus": "minus", "comma": "comma", "period": "period", "dot": "period", "slash": "slash",
+}
+
+
+def normalize_keys(keys: str) -> list[str]:
+    """'Ctrl+L', 'ctrl + shift + t', 'Enter', 'Ctrl-C then Enter', 'alt+F4' -> xdotool key names."""
+    keys = re.sub(r"(?i)\b(page|arrow|caps|print|back)\s+(up|down|left|right|lock|screen|space)\b", r"\1\2", keys.strip())
+    keys = re.sub(r"\s*(\+)\s*", "+", keys)
+    keys = re.sub(r"(?i)\b(ctrl|control|alt|shift|super|win|cmd|meta)-(?=\S)", r"\1+", keys)
+    combos = [c for c in re.split(r"[\s,;]+|\bthen\b", keys) if c and c.lower() not in ("and", "then")]
+    out = []
+    for combo in combos:
+        parts = []
+        for k in combo.split("+"):
+            if not k:
+                continue
+            low = k.lower()
+            if low in _KEY_NAMES:
+                parts.append(_KEY_NAMES[low])
+            elif re.fullmatch(r"f\d{1,2}", low):
+                parts.append(low.upper())
+            elif len(k) == 1:
+                parts.append(k.lower() if len(parts) else k)  # ctrl+L -> ctrl+l (shift+l would type 'L')
+            else:
+                parts.append(k)
+        out.append("+".join(parts))
+    return out
+
+
 @tool(
-    description="Press a key or shortcut in the focused window. xdotool names: 'Return', 'Escape', 'Tab', "
-                "'ctrl+l', 'ctrl+shift+t', 'alt+F4', 'super', 'Down'. Several separated by spaces are pressed in order.",
+    description="Press a key or shortcut in the focused window, e.g. 'Enter', 'Escape', 'Tab', 'ctrl+l', "
+                "'ctrl+shift+t', 'alt+F4', 'Down'. Several separated by spaces are pressed in order.",
     params={"keys": {"type": "string"}},
     permission="ask", available=_has_display,
 )
 def press_keys(ctx, keys: str) -> str:
-    _xdo("key", "--clearmodifiers", *keys.split())
-    return f"Pressed {keys}."
+    seq = normalize_keys(keys)
+    if not seq:
+        return "No keys given."
+    _xdo("key", "--clearmodifiers", *seq)
+    return f"Pressed {' '.join(seq)}."
 
 
 @tool(
@@ -152,35 +198,57 @@ def scroll(ctx, direction: str = "down", amount: int = 5, x: int | None = None, 
     return f"Scrolled {direction} {amount}."
 
 
+def _windows() -> list[dict]:
+    """[{id, cls, title}] via wmctrl -lx (fallback: xdotool)."""
+    wins = []
+    if shutil.which("wmctrl"):
+        for line in subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True).stdout.splitlines():
+            parts = line.split(None, 4)
+            if len(parts) >= 4:
+                wins.append({"id": parts[0], "cls": parts[2], "title": parts[4] if len(parts) > 4 else ""})
+    else:
+        for wid in _xdo("search", "--onlyvisible", "--name", ".").split()[:60]:
+            try:
+                wins.append({"id": wid, "cls": "", "title": _xdo("getwindowname", wid)})
+            except RuntimeError:
+                pass
+    return [w for w in wins if w["title"] and w["cls"] not in ("desktop_window.Nemo-desktop",)]
+
+
 @tool(
-    description="List open windows (id, desktop, title) and which one is focused.",
+    description="List open windows (app and title) and which one is focused.",
     permission="auto", available=_has_display,
 )
 def list_windows(ctx) -> str:
-    active = ""
     try:
         active = _xdo("getactivewindow", "getwindowname")
     except RuntimeError:
-        pass
-    if shutil.which("wmctrl"):
-        out = subprocess.run(["wmctrl", "-l"], capture_output=True, text=True).stdout.strip()
-    else:
-        ids = _xdo("search", "--onlyvisible", "--name", ".").split()
-        out = "\n".join(f"{i}  {_xdo('getwindowname', i)}" for i in ids[:40])
-    return f"Focused: {active}\n{out}"
+        active = "?"
+    rows = [f"- {w['title']}  [{w['cls'].split('.')[-1]}]" for w in _windows()]
+    return f"Focused: {active}\nOpen windows:\n" + ("\n".join(rows) or "(none)")
 
 
 @tool(
-    description="Bring a window to the front by (part of) its title.",
-    params={"title": {"type": "string"}},
+    description="Bring a window to the front by app name or part of its title (e.g. 'firefox', 'Terminal', 'Inbox').",
+    params={"title": {"type": "string", "description": "app name or words from the window title"}},
     permission="auto", available=_has_display,
 )
 def focus_window(ctx, title: str) -> str:
-    ids = _xdo("search", "--onlyvisible", "--name", re.escape(title)).split()
-    if not ids:
-        return f"No window matching '{title}'."
-    _xdo("windowactivate", "--sync", ids[-1])
-    return f"Focused '{_xdo('getwindowname', ids[-1])}'."
+    import difflib
+    q = title.lower().strip()
+    wins = _windows()
+    match = next((w for w in wins if q in w["title"].lower()), None) or \
+        next((w for w in wins if q in w["cls"].lower()), None)
+    if not match:
+        close = difflib.get_close_matches(title, [w["title"] for w in wins], n=1, cutoff=0.4)
+        match = next((w for w in wins if close and w["title"] == close[0]), None)
+    if not match:
+        return f"No window matching '{title}'. Open windows: " + "; ".join(w["title"][:50] for w in wins[:15])
+    if shutil.which("wmctrl"):
+        subprocess.run(["wmctrl", "-ia", match["id"]], check=False)
+    else:
+        _xdo("windowactivate", "--sync", match["id"])
+    return f"Focused '{match['title']}'."
 
 
 @tool(

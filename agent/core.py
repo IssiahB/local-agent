@@ -45,6 +45,62 @@ class ConsoleHooks:
         return {"y": "yes", "yes": "yes", "a": "always", "always": "always"}.get(ans, "no")
 
 
+# Argument names small models often use instead of the declared ones.
+_ALIASES = {
+    "path": ("file", "file_path", "filepath", "filename", "file_name", "dir", "directory", "folder_path", "location"),
+    "folder": ("dir", "directory", "path", "folder_path", "location", "root"),
+    "command": ("cmd", "shell_command", "bash", "script"),
+    "query": ("q", "search", "search_query", "keywords", "term", "question"),
+    "url": ("link", "website", "page", "href", "address"),
+    "target": ("url", "path", "file", "link", "location"),
+    "text": ("content", "string", "value", "message", "input"),
+    "content": ("text", "data", "body", "contents"),
+    "app": ("application", "program", "name", "app_name", "command"),
+    "email_id": ("id", "uid", "message_id", "mail_id"),
+    "fact": ("memory", "text", "content", "info", "note"),
+    "keys": ("key", "shortcut", "combo", "hotkey"),
+    "title": ("window", "name", "window_title", "app"),
+}
+
+
+def repair_args(tool: Tool, raw: dict) -> tuple[dict, str]:
+    """Fix the argument mistakes small models make. Returns (args, error message or "")."""
+    import difflib
+    params = tool.params
+    args, unknown = {}, {}
+    for k, v in (raw or {}).items():
+        if k in params:
+            args[k] = v
+        else:
+            unknown[k] = v
+    for k, v in list(unknown.items()):  # wrong name for a real parameter
+        free = [p for p in params if p not in args]
+        target = next((p for p in free if k.lower() in _ALIASES.get(p, ())), None)
+        target = target or next(iter(difflib.get_close_matches(k.lower(), free, n=1, cutoff=0.75)), None)
+        if target:
+            args[target] = unknown.pop(k)
+    missing = [r for r in tool.required if r not in args]
+    if len(missing) == 1 and len(unknown) == 1:  # one unknown value for the one thing we need
+        args[missing[0]] = unknown.popitem()[1]
+        missing = []
+    if missing:
+        return args, (f"Error: {tool.name} needs {', '.join(repr(m) for m in missing)}. "
+                      f"Its parameters are: {', '.join(params)}.")
+    for k, v in list(args.items()):
+        spec = params[k]
+        v = _coerce(v, spec.get("type"))
+        if "enum" in spec and v not in spec["enum"]:
+            choices = [str(c) for c in spec["enum"]]
+            norm = str(v).strip().lower().replace(" ", "_").replace("-", "_")
+            match = next((c for c in choices if c.lower() == norm), None) or \
+                next(iter(difflib.get_close_matches(norm, choices, n=1, cutoff=0.6)), None)
+            if match is None:
+                return args, f"Error: {k}={v!r} is not allowed for {tool.name}. Choose one of: {', '.join(choices)}."
+            v = match
+        args[k] = v
+    return args, ""
+
+
 def _coerce(value, typ):
     """Small models often send "True" or "5" as strings; convert to the declared JSON type."""
     if not isinstance(value, str):
@@ -222,7 +278,11 @@ class Agent:
         self.thoughts.write("tool call", {"tool": name, "args": args})
         self.hooks.on_event("tool_start", {"name": name, "args": args})
         if tool is None or (tool.available and not tool.available(self.ctx)):
-            result = f"Error: unknown or unavailable tool '{name}'."
+            import difflib
+            names = [t.name for t in self.registry.visible(self.ctx)]
+            close = difflib.get_close_matches(name, names, n=2, cutoff=0.5)
+            result = (f"Error: unknown or unavailable tool '{name}'."
+                      + (f" Did you mean {' or '.join(close)}?" if close else f" Available tools: {', '.join(names)}."))
         else:
             level, reason = self.ctx.permission_level(tool, args)
             if level == "deny":
@@ -245,10 +305,9 @@ class Agent:
         return result
 
     def _invoke(self, tool: Tool, args: dict) -> str:
-        args = {k: _coerce(v, tool.params[k].get("type")) for k, v in args.items() if k in tool.params}
-        missing = [r for r in tool.required if r not in args]
-        if missing:
-            return f"Error: missing required argument(s) {missing} for {tool.name}."
+        args, problem = repair_args(tool, args)
+        if problem:
+            return problem
         try:
             out = tool.func(self.ctx, **args)
         except Exception as e:
