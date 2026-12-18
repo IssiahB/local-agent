@@ -71,8 +71,17 @@ def cmd_doctor(args) -> int:
     except LLMError as e:
         check("Ollama is running", False, str(e))
     for tool_, why in (("xdotool", "desktop control"), ("wmctrl", "window list"), ("xclip", "clipboard"),
-                       ("notify-send", "notifications"), ("piper", "voice output"), ("claude", "Ask-Claude collaboration")):
+                       ("notify-send", "notifications"), ("aplay", "audio playback"), ("piper", "voice output")):
         check(f"{tool_} ({why})", shutil.which(tool_), "run install.sh, or see README")
+    from pathlib import Path
+    voice = Path(conf.get("voice.piper_voice", "")).expanduser()
+    check("Piper voice file", voice.is_file(), f"missing {voice}: re-run install.sh")
+    check("claude CLI (Ask-Claude collaboration)", shutil.which(conf.get("escalation.command", "claude")),
+          "install: curl -fsSL https://claude.ai/install.sh | bash")
+    claude_dir = Path.home() / ".claude"
+    if shutil.which("claude"):
+        check("claude logged in", (claude_dir / ".credentials.json").exists() or (Path.home() / ".claude.json").exists(),
+              "run `claude` once in a terminal and log in")
     for mod, why in (("PySide6", "GUI"), ("faster_whisper", "voice input"), ("sounddevice", "microphone")):
         try:
             __import__(mod)
@@ -118,8 +127,19 @@ def cmd_setup_gmail(args) -> int:
     return 0
 
 
+def _fix_path() -> None:
+    """Apps started from the menu don't get ~/.local/bin on PATH; add it (and our venv) so
+    tools like `claude` and `piper` are found however the agent was launched."""
+    import os
+    from pathlib import Path
+    extra = [str(Path(sys.executable).parent), str(Path.home() / ".local/bin")]
+    parts = os.environ.get("PATH", "").split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join([d for d in extra if d not in parts] + parts)
+
+
 def main(argv=None) -> int:
     import logging
+    _fix_path()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(prog="local-agent", description="Your personal local AI agent.")
     sub = p.add_subparsers(dest="cmd")

@@ -153,14 +153,19 @@ if ! command -v claude >/dev/null; then
   fi
 fi
 
-case ":$PATH:" in *":$BIN_DIR:"*) ;; *) warn "Add $BIN_DIR to your PATH (log out and back in usually does it)." ;; esac
+if ! grep -qs 'local-agent: add ~/.local/bin' "$HOME/.bashrc"; then
+  say "Adding $BIN_DIR to your PATH in ~/.bashrc…"
+  printf '\n# local-agent: add ~/.local/bin to PATH\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n' >> "$HOME/.bashrc"
+fi
+export PATH="$BIN_DIR:$PATH"
 
 say "Checking the installation…"
 "$BIN_DIR/local-agent" doctor || true
 
 cat <<DONE
 
-All set. Start it from the menu ("Local Agent"), with 'local-agent', or press Ctrl+Alt+Space.
+All set. Open a NEW terminal (or run: source ~/.bashrc) so the 'local-agent' command is found.
+Start it from the menu ("Local Agent"), with 'local-agent', or press Ctrl+Alt+Space.
 Next steps:
   • Tell it about yourself: edit $DATA_DIR/INTRODUCTION.md ("About your owner")
   • Connect Gmail (read + drafts):  local-agent setup-gmail
