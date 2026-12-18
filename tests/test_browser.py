@@ -77,3 +77,31 @@ def test_url_detection():
     from agent.plugins.browser import _looks_like_url as u
     assert u("github.com") and u("localhost:3000") and u("https://x.y/z") and u("127.0.0.1:8000/admin")
     assert not u("weather in Lusaka") and not u("best laptops 2026")
+
+
+def test_recovers_when_owner_closes_window(make_agent, site, tmp_path, monkeypatch):
+    from agent.plugins import browser as b
+    monkeypatch.setattr(b, "PROFILE_DIR", tmp_path / "profile2")
+    agent, _ = make_agent(browser__headless=True, browser__executable_path=CHROMIUM)
+    ctx = agent.ctx
+    try:
+        assert "PAGE: About" in b.browser_open(ctx, site + "/about.html")
+        # owner closes the window: the close event clears state…
+        b._svc.call(lambda s: s.context.close())
+        assert b.session_state(ctx) == "" and not b._open(ctx)
+        assert "PAGE: Test Shop" in b.browser_open(ctx, site + "/index.html")
+        # …and even if the event was missed (stale handle), the next call starts a fresh browser
+        def stale(s):
+            old = s.context
+            old.close()
+            s.context = old
+        b._svc.call(stale)
+        assert "PAGE: About" in b.browser_open(ctx, site + "/about.html")
+    finally:
+        b.browser_close(ctx)
+
+
+def test_network_error_wording():
+    from agent.plugins.browser import net_error_text
+    assert "temporary" in net_error_text("ERR_NETWORK_CHANGED") and "says nothing" in net_error_text("ERR_NETWORK_CHANGED")
+    assert "doesn't exist" in net_error_text("ERR_NAME_NOT_RESOLVED")

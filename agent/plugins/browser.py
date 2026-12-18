@@ -133,6 +133,8 @@ class BrowserService:
         elif channel == "chrome" or (channel == "auto" and (shutil.which("google-chrome") or shutil.which("google-chrome-stable"))):
             kw["channel"] = "chrome"
         self.context = self.pw.chromium.launch_persistent_context(**kw)
+        ctx_ref = self.context
+        self.context.on("close", lambda *_: self._forget(ctx_ref))  # owner closed the window
         self.context.set_default_timeout(15000)
         self.context.on("page", self._use)
         pages = self.context.pages
@@ -239,6 +241,13 @@ class BrowserService:
         raise LookupError(f"Nothing called '{s}' on this page." + (f" Similar: {', '.join(close)}." if close else "")
                           + " Check the page view (browser_read, or scroll='down' for more items).")
 
+    def _forget(self, which=None):
+        """Drop a closed/broken browser so the next call starts a fresh one."""
+        if which is None or which is self.context:
+            self.context = self.page = None
+            self.last_page = ""
+            self.elements = {}
+
     def close(self):
         self.last_page = ""
         try:
@@ -257,7 +266,13 @@ def _run(ctx, fn, *args, timeout: float = 90):
                  "headless": bool(ctx.config.get("browser.headless", False)),
                  "executable_path": ctx.config.get("browser.executable_path", "")}
     try:
-        return _svc.call(fn, *args, timeout=timeout)
+        try:
+            return _svc.call(fn, *args, timeout=timeout)
+        except Exception as e:
+            if "has been closed" not in str(e) and "TargetClosed" not in type(e).__name__:
+                raise
+            _svc.call(lambda s: s._forget())  # the window was closed: start a new browser and retry once
+            return _svc.call(fn, *args, timeout=timeout)
     except LookupError as e:
         return str(e)
     except TimeoutError:
@@ -285,6 +300,25 @@ def _available(ctx) -> bool:
     except ImportError:
         return False
     return bool(os.environ.get("DISPLAY")) or bool(ctx.config.get("browser.headless", False))
+
+
+TRANSIENT = {"ERR_NETWORK_CHANGED", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_NETWORK_IO_SUSPENDED",
+             "ERR_TIMED_OUT", "ERR_CONNECTION_TIMED_OUT", "ERR_EMPTY_RESPONSE", "ERR_HTTP2_PROTOCOL_ERROR"}
+
+
+def net_error_text(code: str) -> str:
+    known = {
+        "ERR_NAME_NOT_RESOLVED": "the site doesn't exist (check the address, or search for it)",
+        "ERR_TUNNEL_CONNECTION_FAILED": "the site doesn't exist or can't be reached",
+        "ERR_CONNECTION_REFUSED": "nothing is running at that address (is your dev server started?)",
+        "ERR_INTERNET_DISCONNECTED": "this computer is offline",
+    }
+    if code in known:
+        return known[code]
+    if code in TRANSIENT:
+        return (f"a temporary network problem on this computer ({code}), even after retrying. This says nothing "
+                f"about whether the address is right. Wait a few seconds and try browser_open again")
+    return f"network error {code}"
 
 
 def _open(ctx) -> bool:
@@ -321,19 +355,18 @@ def browser_open(ctx, url: str) -> str:
 
     def go(s):
         s.ensure()
-        try:
-            s.page.goto(target, wait_until="domcontentloaded", timeout=30000)
-        except Exception as e:
-            m = re.search(r"net::(ERR_[A-Z_]+)", str(e))
-            if not m:
-                raise
-            why = {"ERR_NAME_NOT_RESOLVED": "the site doesn't exist (check the address, or search for it)",
-                   "ERR_TUNNEL_CONNECTION_FAILED": "the site doesn't exist or can't be reached",
-                   "ERR_CONNECTION_REFUSED": "nothing is running at that address (is your dev server started?)",
-                   "ERR_INTERNET_DISCONNECTED": "this computer is offline",
-                   "ERR_CONNECTION_TIMED_OUT": "the site didn't respond",
-                   }.get(m.group(1), f"network error {m.group(1)}")
-            return f"Couldn't open {target}: {why}."
+        for attempt in range(3):
+            try:
+                s.page.goto(target, wait_until="domcontentloaded", timeout=30000)
+                break
+            except Exception as e:
+                m = re.search(r"net::(ERR_[A-Z_]+)", str(e))
+                if not m:
+                    raise
+                if m.group(1) in TRANSIENT and attempt < 2:
+                    time.sleep(1.5)  # e.g. ERR_NETWORK_CHANGED when Docker/VPN/Wi-Fi changes: just retry
+                    continue
+                return f"Couldn't open {target}: {net_error_text(m.group(1))}."
         s.page.bring_to_front()
         s.settle()
         return s.view()

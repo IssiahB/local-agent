@@ -282,3 +282,26 @@ def test_repair_args():
     assert repair_args(g, {"period": "Today"})[0] == {"period": "today"}
     assert repair_args(g, {"period": "last 7 days"})[0] == {"period": "last_7_days"}
     assert "Choose one of" in repair_args(g, {"period": "fortnight"})[1]
+
+
+def test_ollama_drop_is_retried(make_agent, fake_ollama, monkeypatch):
+    """Ollama restarting mid-request: retry once instead of showing 'Lost connection'."""
+    import time as _t
+    monkeypatch.setattr(_t, "sleep", lambda s: None)
+    agent, hooks = make_agent()
+    real = agent.llm._chat_once
+    calls = []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            import httpx
+            from agent.llm import LLMError
+            e = LLMError("Lost connection to Ollama")
+            e.retryable = True
+            raise e
+        return real(*a, **k)
+    monkeypatch.setattr(agent.llm, "_chat_once", flaky)
+    fake_ollama.replies = [{"content": "recovered"}]
+    assert agent.run("hi").strip() == "recovered" and len(calls) == 2
+    assert not [e for e in hooks.events if e[0] == "error"]

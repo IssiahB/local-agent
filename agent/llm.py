@@ -50,6 +50,19 @@ class Ollama:
             body["tools"] = tools
         if think:
             body["think"] = True
+        for attempt in range(2):
+            try:
+                return self._chat_once(body, model, messages, tools, think, options, on_token, on_thinking, should_stop)
+            except LLMError as e:
+                # Ollama restarted or dropped the connection (e.g. while loading a model): wait and try once more,
+                # but only if nothing was streamed yet, so the user never sees a half answer twice.
+                if attempt == 0 and getattr(e, "retryable", False):
+                    import time
+                    time.sleep(4)
+                    continue
+                raise
+
+    def _chat_once(self, body, model, messages, tools, think, options, on_token, on_thinking, should_stop) -> Reply:
         reply = Reply()
         try:
             with self.client.stream("POST", f"{self.host}/api/chat", json=body) as r:
@@ -87,5 +100,8 @@ class Ollama:
                     if chunk.get("done"):
                         break
         except httpx.HTTPError as e:
-            raise LLMError(f"Lost connection to Ollama: {e}") from e
+            err = LLMError(f"Lost connection to Ollama: {e or type(e).__name__}. If this keeps happening, the GPU may be "
+                           f"out of memory: try a smaller num_ctx in settings, and check `journalctl -u ollama -n 50`.")
+            err.retryable = not reply.content and not reply.thinking and not reply.tool_calls
+            raise err from e
         return reply
