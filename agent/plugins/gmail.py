@@ -3,6 +3,7 @@
 Setup: enable 2-Step Verification on your Google account, create an App Password
 (https://myaccount.google.com/apppasswords), then run:  local-agent setup-gmail
 """
+import datetime as dt
 import email
 import imaplib
 import os
@@ -17,10 +18,10 @@ from . import tool
 
 GUIDE = (
     "The owner's email is Gmail, reached ONLY through these tools (over the internet). Email is NOT stored "
-    "in local files or folders, so never search the disk for mail. Workflow: gmail_search with Gmail search "
-    "syntax (e.g. 'is:unread newer_than:1d' for today's unread, 'from:name', 'subject:x', 'has:attachment'), "
-    "then gmail_read(email_id) for the messages that matter, then answer. To reply: gmail_draft with "
-    "reply_to_id. You can never send mail; the owner sends drafts from Gmail."
+    "in local files, so never search the disk for mail. Workflow: call gmail_search using its simple options "
+    "(period='today', unread_only=true, sender=..., folder=...) instead of writing search syntax; results include "
+    "a short preview of each email, which is usually enough to summarise. Use gmail_read(email_id) only when you "
+    "need the full text. To reply: gmail_draft with reply_to_id. You can never send mail; the owner sends drafts."
 )
 UNAVAILABLE = ("Gmail is not connected. Tell the owner to run `local-agent setup-gmail` in a terminal "
                "(the app picks it up automatically). Do not look for email on the disk.")
@@ -100,32 +101,115 @@ def _attachments(msg) -> list[str]:
     return [_dec(p.get_filename()) for p in msg.walk() if p.get_filename()]
 
 
+_PERIODS = ("today", "yesterday", "last_7_days", "last_30_days", "any")
+_FOLDERS = {"inbox": "in:inbox", "all": "", "sent": "in:sent", "starred": "is:starred", "important": "is:important",
+            "spam": "in:spam", "drafts": "in:drafts"}
+
+
+def _period_terms(period: str, now: dt.datetime | None = None) -> str:
+    """Gmail accepts after:/before: with Unix timestamps, which lets 'today' mean since local midnight."""
+    now = (now or dt.datetime.now()).astimezone()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "today":
+        return f"after:{int(midnight.timestamp())}"
+    if period == "yesterday":
+        return f"after:{int((midnight - dt.timedelta(days=1)).timestamp())} before:{int(midnight.timestamp())}"
+    if period == "last_7_days":
+        return "newer_than:7d"
+    if period == "last_30_days":
+        return "newer_than:30d"
+    return ""
+
+
+# Operators small models invent that Gmail doesn't understand -> period they meant.
+_INVENTED = [
+    (r"\b(?:date|after|on|newer|since|received|is|in):\s*today\b|\bnewer_than:0d\b", "today"),
+    (r"\b(?:date|on|is|in):\s*yesterday\b", "yesterday"),
+    (r"\b(?:date|is|in):\s*(?:this_?week|week)\b", "last_7_days"),
+    (r"\bis:new\b", "UNREAD"),
+    (r"\b(?:status|label):\s*unread\b", "UNREAD"),
+]
+
+
+def build_query(query: str = "", period: str = "any", unread_only: bool = False, sender: str = "",
+                folder: str = "inbox", now: dt.datetime | None = None) -> str:
+    query = query or ""
+    for pattern, meaning in _INVENTED:
+        if re.search(pattern, query, re.I):
+            query = re.sub(pattern, "", query, flags=re.I)
+            if meaning == "UNREAD":
+                unread_only = True
+            elif period in ("", "any", None):
+                period = meaning
+    if re.search(r"\bin:\w+|\bis:(starred|important)\b|\blabel:", query):
+        folder = "all"  # the query already picks a folder
+    parts = [_FOLDERS.get(folder, "in:inbox"), "is:unread" if unread_only and "is:unread" not in query else "",
+             f"from:{sender}" if sender else "", _period_terms(period or "any", now), " ".join(query.split())]
+    return " ".join(p for p in parts if p) or "in:inbox"
+
+
+def _preview(raw: bytes, n: int = 220) -> str:
+    try:
+        text = " ".join(_body_text(email.message_from_bytes(raw)).split())
+    except Exception:
+        return ""
+    return text[:n] + ("…" if len(text) > n else "")
+
+
 @tool(
-    description="Search Gmail using Gmail search syntax (e.g. 'is:unread in:inbox', 'from:boss newer_than:7d', "
-                "'subject:invoice has:attachment'). Returns id, date, sender and subject of the newest matches.",
-    params={"query": {"type": "string"}, "max_results": {"type": "integer", "description": "default 15"}},
+    description="Search Gmail. Prefer the simple options over query syntax: period='today' + unread_only=true finds "
+                "today's unread mail. Returns id, date, sender, subject and a short preview of each email, newest first.",
+    params={
+        "period": {"type": "string", "enum": list(_PERIODS), "description": "time window (default any)"},
+        "unread_only": {"type": "boolean", "description": "only unread emails"},
+        "sender": {"type": "string", "description": "name or address the email is from"},
+        "folder": {"type": "string", "enum": list(_FOLDERS), "description": "default inbox"},
+        "query": {"type": "string", "description": "optional extra Gmail search words, e.g. 'subject:invoice has:attachment'"},
+        "max_results": {"type": "integer", "description": "default 20"},
+    },
     permission="auto", available=_configured,
 )
-def gmail_search(ctx, query: str = "in:inbox", max_results: int = 15) -> str:
+def gmail_search(ctx, period: str = "any", unread_only: bool = False, sender: str = "", folder: str = "inbox",
+                 query: str = "", max_results: int = 20) -> str:
+    q_text = build_query(query, period, unread_only, sender, folder)
+    max_results = max(1, min(int(max_results), 50))
     with _imap(ctx) as m:
         m.select(_special_folder(m, "\\All", '"[Gmail]/All Mail"'), readonly=True)
-        q = '"' + query.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        q = '"' + q_text.replace("\\", "\\\\").replace('"', '\\"') + '"'
         typ, data = m.uid("SEARCH", "X-GM-RAW", q)
-        uids = data[0].split()[-int(max_results):][::-1] if data and data[0] else []
+        all_uids = data[0].split() if data and data[0] else []
+        uids = all_uids[-max_results:][::-1]
         if not uids:
-            return "No emails match."
-        typ, data = m.uid("FETCH", b",".join(uids), "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
-        rows = {}
+            return (f"No emails match (Gmail query: {q_text}). If the owner expects results, try a wider period, "
+                    f"folder='all', or unread_only=false.")
+        typ, data = m.uid("FETCH", b",".join(uids),
+                          "(FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+        rows, small = {}, []
         for item in data:
             if not isinstance(item, tuple):
                 continue
             meta = item[0].decode(errors="replace")
             uid = re.search(r"UID (\d+)", meta).group(1)
+            size = re.search(r"RFC822\.SIZE (\d+)", meta)
+            if size and int(size.group(1)) < 1_500_000:
+                small.append(uid)
             h = email.message_from_bytes(item[1])
-            unread = "\\Seen" not in meta
-            rows[uid] = (f"[{uid}]{' (unread)' if unread else ''} {_dec(h['Date'])[:31]} | "
+            rows[uid] = (f"[{uid}]{' (unread)' if chr(92) + 'Seen' not in meta else ''} {_dec(h['Date'])[:31]} | "
                          f"{_dec(h['From'])[:60]} | {_dec(h['Subject'])[:120]}")
-    return UNTRUSTED + "\n".join(rows[u.decode()] for u in uids if u.decode() in rows)
+        previews = {}
+        if small:  # full messages are needed to find the text part; BODY.PEEK keeps them unread
+            typ, data = m.uid("FETCH", ",".join(small).encode(), "(BODY.PEEK[])")
+            for item in data:
+                if isinstance(item, tuple):
+                    uid = re.search(r"UID (\d+)", item[0].decode(errors="replace"))
+                    if uid:
+                        previews[uid.group(1)] = _preview(item[1])
+    lines = []
+    for u in (u.decode() for u in uids):
+        if u in rows:
+            lines.append(rows[u] + (f"\n    {previews[u]}" if previews.get(u) else ""))
+    more = f" (showing newest {len(uids)} of {len(all_uids)})" if len(all_uids) > len(uids) else ""
+    return UNTRUSTED + f"Gmail query: {q_text} — {len(all_uids)} match(es){more}\n\n" + "\n".join(lines)
 
 
 @tool(

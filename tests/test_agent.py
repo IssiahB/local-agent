@@ -192,7 +192,7 @@ def test_gmail_appears_after_setup_while_running(make_agent, fake_ollama, monkey
     assert "gmail_search" in names
     assert agent.config.get("escalation.enabled") is True
     system = req["messages"][0]["content"]
-    assert "### gmail\nThe owner's email is Gmail" in system and "is:unread newer_than:1d" in system
+    assert "### gmail\nThe owner's email is Gmail" in system and "period='today'" in system
 
 
 def test_string_arguments_are_coerced(make_agent, fake_ollama, tmp_path):
@@ -216,3 +216,56 @@ def test_broken_config_edit_keeps_old_settings(make_agent, fake_ollama):
     fake_ollama.replies = [{"content": "ok"}]
     agent.run("hi")
     assert agent.config.get("agent.name") == "Nova"
+
+
+def test_gmail_search_with_fake_imap(make_agent, monkeypatch):
+    from contextlib import contextmanager
+    from email.message import EmailMessage
+    from agent.plugins import gmail
+
+    def msg(subject, body):
+        m = EmailMessage()
+        m["From"], m["Subject"], m["Date"] = "Sam <sam@x.com>", subject, "Fri, 18 Dec 2026 09:00:00 +0000"
+        m.set_content(body)
+        return m.as_bytes()
+    store = {b"7": (msg("Invoice due", "Please pay invoice 42 by Monday. " * 20), r"()"),
+             b"9": (msg("Lunch?", "Want to get lunch tomorrow?"), r"(\Seen)")}
+
+    class FakeIMAP:
+        searched = None
+        fetches = []
+
+        def list(self):
+            return "OK", [b'(\\HasNoChildren \\All) "/" "[Gmail]/All Mail"']
+
+        def select(self, folder, readonly=False):
+            assert readonly
+
+        def uid(self, cmd, *args):
+            if cmd == "SEARCH":
+                FakeIMAP.searched = args[1]
+                return "OK", [b"7 9"]
+            FakeIMAP.fetches.append(args[1])
+            out = []
+            for u in args[0].split(b","):
+                raw, flags = store[u]
+                if "BODY.PEEK[]" in args[1]:
+                    out.append((f"{u.decode()} (UID {u.decode()} BODY[] {{{len(raw)}}}".encode(), raw))
+                else:
+                    hdr = raw.split(b"\n\n")[0]
+                    out.append((f"{u.decode()} (UID {u.decode()} FLAGS {flags} RFC822.SIZE {len(raw)} BODY[HEADER] {{1}}".encode(), hdr))
+                out.append(b")")
+            return "OK", out
+
+    @contextmanager
+    def fake_imap(ctx):
+        yield FakeIMAP()
+    monkeypatch.setattr(gmail, "_imap", fake_imap)
+    agent, _ = make_agent()
+    out = gmail.gmail_search(agent.ctx, query="is:unread date:today", max_results="10")
+    assert "date:today" not in FakeIMAP.searched and "is:unread" in FakeIMAP.searched and "after:" in FakeIMAP.searched
+    assert "2 match(es)" in out
+    assert out.index("[9]") < out.index("[7]")             # newest first
+    assert "[7] (unread)" in out and "[9] (unread)" not in out
+    assert "Please pay invoice 42" in out and "Want to get lunch" in out
+    assert all("PEEK" in f for f in FakeIMAP.fetches)       # never marks mail as read
