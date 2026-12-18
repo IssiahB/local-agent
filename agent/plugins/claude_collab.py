@@ -10,6 +10,13 @@ import subprocess
 
 from . import tool
 
+GUIDE = (
+    "Ask Claude for hard problems (complex code, debugging, deep reasoning, careful writing) or after two "
+    "failed attempts. Send a complete, self-contained request. Then carry out Claude's advice with your own tools."
+)
+UNAVAILABLE = ("Ask-Claude is switched OFF. If a task is clearly beyond you, tell the owner and suggest "
+               "ticking 'Ask Claude when needed' in the app.")
+
 ROLE = (
     "You are advising a small local AI agent that runs on its owner's Linux Mint (X11, Cinnamon) laptop. "
     "The agent has tools for shell, files, web, Gmail drafts, and mouse/keyboard control, and will carry out "

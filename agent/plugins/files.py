@@ -6,6 +6,12 @@ from pathlib import Path
 
 from . import tool
 
+GUIDE = (
+    "Local files. find_files to locate things by name/content, list_dir to browse, read_file to read "
+    "(in slices for big files). Prefer edit_file over write_file for changing existing files. "
+    "'~' means the owner's home folder."
+)
+
 _SENSITIVE = (".ssh", ".gnupg", ".password-store", "keyrings", ".mozilla", ".config/google-chrome",
               ".aws", ".kube", ".netrc", ".env", "id_rsa", "id_ed25519", "secrets")
 

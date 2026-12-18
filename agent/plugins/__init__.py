@@ -14,6 +14,10 @@ A plugin is a Python module that defines tools with the @tool decorator:
 
 Built-in plugins live in this package; your own go in ~/.config/local-agent/plugins/*.py.
 `permission` is "auto", "ask" or "deny", or a function(args) -> (level, reason) for per-call decisions.
+
+Optional module-level variables, shown to the model in its system prompt:
+    GUIDE = "When and how to use this plugin's tools."
+    UNAVAILABLE = "Why the tools may be missing and how the owner can fix it."
 """
 from __future__ import annotations
 
@@ -78,6 +82,7 @@ class Registry:
     tools: dict[str, Tool] = field(default_factory=dict)
     plugins: list[str] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
+    modules: dict[str, object] = field(default_factory=dict)
 
     def _add_module(self, plugin_name: str, module) -> None:
         for t in getattr(module, "__tools__", []):
@@ -86,6 +91,7 @@ class Registry:
                 log.warning("tool %s from %s overrides an earlier one", t.name, plugin_name)
             self.tools[t.name] = t
         self.plugins.append(plugin_name)
+        self.modules[plugin_name] = module
 
     def load(self, disabled: list[str] | None = None, user_dir: str | Path | None = None) -> "Registry":
         disabled = set(disabled or [])

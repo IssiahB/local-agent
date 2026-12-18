@@ -78,22 +78,64 @@ class ThoughtLog:
             f.write(f"[{dt.datetime.now():%H:%M:%S}] {kind.upper()}: {text}\n")
 
 
-def build_system_prompt(conf: cfg.Config, memory: Memory, tools: list, escalation_on: bool) -> str:
+HOW_YOU_WORK = """## How you are built (read carefully)
+
+- You are the brain of a desktop app on the owner's computer. You do NOT touch the computer directly: you act
+  only by calling **tools**. Each tool belongs to a **plugin** (listed below with what it's for).
+- When you call a tool, the app runs it and sends you the result; then you decide the next step. Some tools pop
+  up a permission dialog for the owner first. If a result says DENIED, stop and ask the owner.
+- Only the tools in your tool list exist right now. A plugin marked "not available" has no tools this session:
+  don't imitate it with other tools; tell the owner the fix written next to it.
+- Your files: this introduction (`{intro}`), your long-term memory (`{memory}`, shown below), and a log of your
+  reasoning and tool calls this session (`{thoughts}`). Settings are in `{config}`.
+- Keep your private reasoning short and decisive: pick the most direct tool, call it, check the result.
+  Don't guess where data is stored when a plugin is meant for it.
+
+## Which tool for which job
+
+| Owner asks about… | Use |
+|---|---|
+| email, inbox, messages, replies | **gmail** tools (never local folders) |
+| current events, facts, prices, docs, "look up" | **web**: web_search → fetch_page |
+| files and folders on this computer | **files** tools; bulk moves/renames via run_shell |
+| the system, programs, installs, git, disk, network | **shell**: run_shell |
+| opening a website/file for the owner to see | open_with_default |
+| doing something inside a GUI app | **desktop** (keyboard first, clicks last) |
+| something to keep in mind for later | remember |
+| very hard problems or when stuck | ask_claude (if available) |
+"""
+
+
+def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
     intro = cfg.INTRO_FILE.read_text(encoding="utf-8") if cfg.INTRO_FILE.exists() else cfg._template("INTRODUCTION.md")
     name = conf.get("agent.name", "Atlas")
     user = conf.get("agent.user_name") or ""
     intro = intro.replace("{agent_name}", name).replace("{user_name_or_owner}", user or "the owner")
-    by_plugin: dict[str, list] = {}
-    for t in tools:
-        by_plugin.setdefault(t.plugin, []).append(t)
-    caps = []
-    for plugin, ts in sorted(by_plugin.items()):
-        caps.append(f"- **{plugin}**: " + "; ".join(f"`{t.name}` — {t.description.splitlines()[0]}" for t in ts))
+    visible = {t.name for t in registry.visible(ctx)}
+    sections = []
+    for plugin in sorted(registry.plugins):
+        module = registry.modules.get(plugin)
+        tools = [t for t in registry.tools.values() if t.plugin == plugin]
+        ready = [t for t in tools if t.name in visible]
+        if not tools:
+            continue
+        head = f"### {plugin}"
+        if not ready:
+            why = getattr(module, "UNAVAILABLE", "") or "Disabled in settings."
+            sections.append(f"{head} — NOT AVAILABLE this session\n{why}")
+            continue
+        guide = getattr(module, "GUIDE", "")
+        lines = [head] + ([guide] if guide else [])
+        lines += [f"- `{t.name}`: {t.description.splitlines()[0]}" for t in ready]
+        sections.append("\n".join(lines))
+    for plugin, err in registry.errors.items():
+        sections.append(f"### {plugin} — NOT AVAILABLE (failed to load: {err[:150]})")
     now = dt.datetime.now().astimezone()
+    how = HOW_YOU_WORK.format(intro=cfg.INTRO_FILE, memory=cfg.MEMORY_FILE, thoughts=cfg.THOUGHTS_FILE,
+                              config=cfg.CONFIG_FILE)
     return (
-        f"{intro}\n\n"
-        f"## Your current capabilities (plugins loaded this session)\n" + "\n".join(caps) + "\n\n"
-        f"Ask-Claude collaboration is currently **{'ON' if escalation_on else 'OFF'}**.\n\n"
+        f"{intro}\n\n{how}\n"
+        f"## Your plugins this session\n\n" + "\n\n".join(sections) + "\n\n"
         f"## Your memories\n{memory.as_prompt()}\n\n"
         f"## Session facts\n- Now: {now:%A %Y-%m-%d %H:%M %Z}\n- Host: {platform.node()} ({platform.system()} {platform.release()})\n"
         f"- Home directory: {Path.home()}\n" + (f"- Owner's name: {user}\n" if user else "")

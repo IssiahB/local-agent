@@ -3,6 +3,8 @@ import httpx
 
 from agent.plugins import tool
 
+GUIDE = "Use weather for current conditions or today's forecast anywhere (faster than web_search)."
+
 
 @tool(
     description="Get the current weather and today's forecast for a city.",

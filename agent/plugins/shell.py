@@ -5,6 +5,12 @@ import subprocess
 
 from . import tool
 
+GUIDE = (
+    "run_shell is the most powerful and reliable tool: system info (df, free, ps, ip), installed programs, "
+    "git, scripts, file moves/renames in bulk. Commands must be non-interactive. launch_app starts GUI "
+    "programs; open_with_default opens a file/URL/folder in its default app; notify pops up a notification."
+)
+
 _DANGEROUS = [
     (r"(^|[\s;&|(])(sudo|su|pkexec|doas)\b", "Runs with administrator (root) rights."),
     (r"\brm\s+(-\w*[rf]\w*\s+)+", "Recursively/forcibly deletes files."),
@@ -25,8 +31,8 @@ def _risk(args):
 
 @tool(
     description="Run a bash command on the owner's computer and return its output (stdout+stderr, exit code). "
-                "Use for anything a terminal can do: installing nothing without asking, inspecting the system, "
-                "running programs, git, etc. Non-interactive only (no prompts, no editors).",
+                "Use for anything a terminal can do: inspecting the system, "
+                "running programs, git, etc. Ask the owner before installing software. Non-interactive only (no prompts, no editors).",
     params={
         "command": {"type": "string", "description": "The bash command to run."},
         "cwd": {"type": "string", "description": "Working directory (default: home)."},

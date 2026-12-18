@@ -72,7 +72,7 @@ The window has three toggles:
 | `~/.local/share/local-agent/INTRODUCTION.md` | **Read at the start of every session.** Who the agent is, who you are, how to work, its limits, and when to ask for help. **Fill in "About your owner".** The list of loaded plugins is added automatically. |
 | `~/.local/share/local-agent/memory.md` | Long-term memory. The agent adds lines with `remember` and searches them with `recall`. You can edit it by hand. |
 | `~/.local/share/local-agent/thoughts.log` | Scratch log of the current session: its reasoning, every tool call and result, and your approvals. It is reset when a new session starts, and also shown live in the right-hand panel. |
-| `~/.config/local-agent/config.toml` | Settings: models, permissions, plugins, Gmail, voice, Claude. |
+| `~/.config/local-agent/config.toml` | Settings: models, permissions, plugins, Gmail, voice, Claude. Changes apply on your next message; no restart needed. |
 | `~/.config/local-agent/plugins/` | Your own plugins. |
 
 All of these open from the window's **Files ▾** menu.
@@ -167,6 +167,8 @@ def weather(ctx, city: str) -> str:
     return "Sunny, 24°C"
 ```
 
+- Optional: set `GUIDE = "when/how to use these tools"` and `UNAVAILABLE = "how the owner can fix it"` at the
+  top of the file. Both are shown to the model, and they make a big difference to whether it picks your tool.
 - `ctx` gives you `ctx.config`, `ctx.memory`, `ctx.llm` (Ollama client), `ctx.status("…")` and `ctx.think("…")`.
 - Return a string. It's what the model sees.
 - Restart the agent. The new tool appears in its capability list automatically.
@@ -187,8 +189,12 @@ GUI / popup / CLI / voice
    agent/plugins/ ── shell · files · web · gmail · desktop (xdotool + vision) · memory · claude_collab · yours
 ```
 
-The system prompt is built fresh for every request from `INTRODUCTION.md`, the list of loaded tools,
-`memory.md`, and the current date and machine info.
+The system prompt is built fresh for every request from:
+- your `INTRODUCTION.md`
+- a built-in "how you are built / which tool for which job" section, which ships with the code and updates with `git pull`
+- each plugin's guide, or why it's unavailable and how to fix that
+- `memory.md`
+- the current date and machine info
 
 ## Limitations
 

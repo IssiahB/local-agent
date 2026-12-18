@@ -2,6 +2,12 @@
 from . import tool
 
 
+GUIDE = (
+    "Your memories are already shown in the system prompt. Use remember for durable facts the owner tells you "
+    "or that you learn (preferences, paths, accounts, what worked); recall to search older ones; forget to fix "
+    "wrong ones."
+)
+
 @tool(
     description="Save a durable fact to long-term memory (owner preferences, project paths, what worked). One line, no secrets.",
     params={"fact": {"type": "string"},

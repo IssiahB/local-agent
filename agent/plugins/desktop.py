@@ -8,6 +8,13 @@ import subprocess
 from . import tool
 
 
+GUIDE = (
+    "Screen control is a LAST resort: slow and can miss. Use it only for things with no command-line/file "
+    "route (operating a GUI app). Pattern: look_at_screen → focus_window/press_keys (keyboard shortcuts "
+    "first) → click_on only if needed → look_at_screen again to check it worked."
+)
+UNAVAILABLE = "Screen control needs an X11 desktop session and xdotool (run install.sh)."
+
 def _has_display(ctx) -> bool:
     import os
     return bool(os.environ.get("DISPLAY")) and shutil.which("xdotool") is not None

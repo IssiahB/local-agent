@@ -45,6 +45,29 @@ class ConsoleHooks:
         return {"y": "yes", "yes": "yes", "a": "always", "always": "always"}.get(ans, "no")
 
 
+def _coerce(value, typ):
+    """Small models often send "True" or "5" as strings; convert to the declared JSON type."""
+    if not isinstance(value, str):
+        return value
+    v = value.strip()
+    if typ == "boolean":
+        if v.lower() in ("true", "yes", "1"):
+            return True
+        if v.lower() in ("false", "no", "0", "", "none", "null"):
+            return False
+    elif typ == "integer":
+        try:
+            return int(float(v))
+        except ValueError:
+            pass
+    elif typ == "number":
+        try:
+            return float(v)
+        except ValueError:
+            pass
+    return value
+
+
 def _short(x, n=120) -> str:
     s = x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
     s = " ".join(s.split())
@@ -117,6 +140,8 @@ class Agent:
     def run(self, user_text: str, images: list[str] | None = None) -> str:
         """Handle one user request. Returns the final answer text."""
         self._stop.clear()
+        if self.config.reload_if_changed():
+            self.thoughts.write("session", "config.toml changed; settings reloaded")
         self.thoughts.write("user", user_text)
         msg = {"role": "user", "content": user_text}
         if images:
@@ -155,7 +180,7 @@ class Agent:
     # ---- internals --------------------------------------------------------
     def _messages(self) -> list[dict]:
         tools = self.registry.visible(self.ctx)
-        system = build_system_prompt(self.config, self.memory, tools, self.ctx.escalation_on)
+        system = build_system_prompt(self.config, self.memory, self.registry, self.ctx)
         reserve = 1500 * 3  # room for the reply
         budget = (int(self.config.get("llm.num_ctx", 12288)) * 3  # ~3 chars/token, conservative
                   - len(system) - len(json.dumps([t.schema() for t in tools])) - reserve)
@@ -220,7 +245,7 @@ class Agent:
         return result
 
     def _invoke(self, tool: Tool, args: dict) -> str:
-        args = {k: v for k, v in args.items() if k in tool.params}
+        args = {k: _coerce(v, tool.params[k].get("type")) for k, v in args.items() if k in tool.params}
         missing = [r for r in tool.required if r not in args]
         if missing:
             return f"Error: missing required argument(s) {missing} for {tool.name}."

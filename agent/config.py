@@ -39,13 +39,35 @@ def _deep_merge(base: dict, over: dict) -> dict:
 @dataclass
 class Config:
     data: dict = field(default_factory=dict)
+    path: Path | None = None
+    mtime: float = 0.0
+    overrides: dict = field(default_factory=dict)  # runtime changes (GUI toggles), survive reloads
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
-        defaults = tomllib.loads(_template("config.toml"))
         path = path or CONFIG_FILE
-        user = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        return cls(_deep_merge(defaults, user))
+        c = cls(path=path)
+        c._read()
+        return c
+
+    def _read(self) -> None:
+        defaults = tomllib.loads(_template("config.toml"))
+        exists = self.path is not None and self.path.exists()
+        user = tomllib.loads(self.path.read_text(encoding="utf-8")) if exists else {}
+        self.mtime = self.path.stat().st_mtime if exists else 0.0
+        self.data = _deep_merge(defaults, user)
+        for k, v in self.overrides.items():
+            self._put(k, v)
+
+    def reload_if_changed(self) -> bool:
+        """Re-read config.toml if it was edited since last load (e.g. by setup-gmail)."""
+        if self.path is None or not self.path.exists() or self.path.stat().st_mtime == self.mtime:
+            return False
+        try:
+            self._read()
+        except tomllib.TOMLDecodeError:
+            return False  # half-saved or broken file: keep the old settings
+        return True
 
     def get(self, dotted: str, default=None):
         node = self.data
@@ -57,6 +79,10 @@ class Config:
 
     def set(self, dotted: str, value) -> None:
         """Runtime-only change (e.g. GUI toggles). Not written back to disk."""
+        self.overrides[dotted] = value
+        self._put(dotted, value)
+
+    def _put(self, dotted: str, value) -> None:
         node = self.data
         *parents, last = dotted.split(".")
         for part in parents:

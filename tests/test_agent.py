@@ -14,7 +14,8 @@ def test_plain_answer_and_system_prompt(make_agent, fake_ollama):
     fake_ollama.replies = [{"content": "Hello there", "thinking": "user greeted me"}]
     assert agent.run("hi").strip() == "Hello there"
     system = fake_ollama.requests[0]["messages"][0]["content"]
-    assert "You are **Nova**" in system and "remember" in system and "Ask-Claude collaboration is currently **OFF**" in system
+    assert "You are **Nova**" in system and "`remember`" in system
+    assert "### claude_collab — NOT AVAILABLE" in system and "Which tool for which job" in system
     assert fake_ollama.requests[0]["think"] is True
     log = cfg.THOUGHTS_FILE.read_text()
     assert "THINKING: user greeted me" in log and "ANSWER: Hello there" in log
@@ -166,3 +167,52 @@ def test_screen_locate_coordinate_mapping(make_agent, monkeypatch):
 def test_speakable_text():
     from agent.voice import _speakable
     assert _speakable("**Hi** see https://x.y/z\n```py\ncode\n```") == "Hi see a link (code omitted)"
+
+
+def test_gmail_appears_after_setup_while_running(make_agent, fake_ollama, monkeypatch):
+    """Regression: setup-gmail run while the app is open must make Gmail tools appear without a restart."""
+    from agent.plugins import gmail
+    monkeypatch.setattr(gmail, "_password", lambda addr: "pw" if addr else None)
+    agent, _ = make_agent()
+    agent.config.set("escalation.enabled", True)  # a GUI toggle must survive the reload
+    fake_ollama.replies = [{"content": "ok"}]
+    agent.run("hi")
+    system = fake_ollama.requests[-1]["messages"][0]["content"]
+    assert "### gmail — NOT AVAILABLE" in system and "setup-gmail" in system
+    assert "gmail_search" not in [t["function"]["name"] for t in fake_ollama.requests[-1]["tools"]]
+
+    import os, time
+    text = cfg.CONFIG_FILE.read_text().replace('address = ""', 'address = "me@gmail.com"')
+    cfg.CONFIG_FILE.write_text(text)
+    os.utime(cfg.CONFIG_FILE, (time.time() + 5, time.time() + 5))
+    fake_ollama.replies = [{"content": "ok"}]
+    agent.run("summarise my unread email")
+    req = fake_ollama.requests[-1]
+    names = [t["function"]["name"] for t in req["tools"]]
+    assert "gmail_search" in names
+    assert agent.config.get("escalation.enabled") is True
+    system = req["messages"][0]["content"]
+    assert "### gmail\nThe owner's email is Gmail" in system and "is:unread newer_than:1d" in system
+
+
+def test_string_arguments_are_coerced(make_agent, fake_ollama, tmp_path):
+    (tmp_path / ".hidden").write_text("x")
+    (tmp_path / "shown").write_text("x")
+    agent, _ = make_agent()
+    fake_ollama.replies = [{"tool_calls": [("list_dir", {"path": str(tmp_path), "show_hidden": "False"}),
+                                           ("read_file", {"path": str(tmp_path / "shown"), "max_lines": "5"})]},
+                           {"content": "ok"}]
+    agent.run("x")
+    results = [m["content"] for m in fake_ollama.requests[-1]["messages"] if m["role"] == "tool"]
+    assert ".hidden" not in results[0] and "shown" in results[0]
+    assert results[1].startswith("1\tx")
+
+
+def test_broken_config_edit_keeps_old_settings(make_agent, fake_ollama):
+    import os, time
+    agent, _ = make_agent(agent__name="Nova")
+    cfg.CONFIG_FILE.write_text("[agent\nname = ")
+    os.utime(cfg.CONFIG_FILE, (time.time() + 5, time.time() + 5))
+    fake_ollama.replies = [{"content": "ok"}]
+    agent.run("hi")
+    assert agent.config.get("agent.name") == "Nova"
