@@ -19,12 +19,12 @@ from pathlib import Path
 from . import tool
 
 GUIDE = (
-    "A real Chrome window the owner can watch, with its own profile (logins stay saved). Use it for sites that "
-    "need JavaScript, logins, clicking or forms, and for testing websites. For simply reading an article, "
-    "fetch_page is faster. Workflow: browser_open(url or search words) → read the page text and the numbered "
-    "list of clickable items → browser_click(number) or browser_type(number, text) → the updated page comes back "
-    "automatically. Always use the numbers from the LATEST page view. If a login is needed, ask the owner to log "
-    "in themselves in the browser window, then continue. Never type passwords or card numbers."
+    "A real Chrome window the owner can watch (logins stay saved). Use it for websites the owner mentions, sites "
+    "needing JavaScript/logins/clicks/forms, and testing websites. Workflow: browser_open(url) → read the page → "
+    "browser_click(\"exact link or button text\") or browser_click(item number) → the new page comes back "
+    "automatically → repeat until you have what was asked → answer. Item numbers change on every page: only use "
+    "numbers from the latest page view. If a login is needed, ask the owner to log in in the browser window, "
+    "then continue. Never type passwords or card numbers."
 )
 UNAVAILABLE = ("The browser plugin needs Playwright: run `~/.local/share/local-agent/venv/bin/pip install -e .` "
                "in the project folder (see README).")
@@ -88,6 +88,7 @@ class BrowserService:
         self.errors: list[str] = []
         self.downloads: list[str] = []
         self.conf: dict = {}
+        self.last_page = ""   # "title — url", readable from any thread
 
     def call(self, fn, *args, timeout: float = 90):
         if self._thread is None or not self._thread.is_alive():
@@ -163,7 +164,7 @@ class BrowserService:
             pass
         time.sleep(0.3)
 
-    def view(self, part: int = 1, text_chars: int = 3000, max_elements: int = 60) -> str:
+    def view(self, part: int = 1, text_chars: int = 3000, max_elements: int = 60, show_errors: bool = False) -> str:
         page = self.page
         try:
             els = page.evaluate(_INDEX_JS, max_elements)
@@ -176,7 +177,9 @@ class BrowserService:
         parts = max(1, -(-len(text) // text_chars))
         part = min(max(1, part), parts)
         chunk = text[(part - 1) * text_chars: part * text_chars]
-        lines = [f"PAGE: {page.title()[:120]}", f"URL: {page.url}", ""]
+        title = page.title()[:120]
+        self.last_page = f"'{title}' — {page.url}"
+        lines = [f"PAGE: {title}", f"URL: {page.url}", ""]
         lines.append(f"TEXT (part {part} of {parts}{'; use browser_read(part=' + str(part + 1) + ') for more' if part < parts else ''}):")
         lines.append(chunk or "(no text)")
         lines.append("\nCLICKABLE / TYPABLE (use these numbers):")
@@ -184,8 +187,12 @@ class BrowserService:
         if len(els) >= max_elements:
             lines.append("… more items further down; scroll with browser_read(scroll='down').")
         if self.errors:
-            lines.append("\nPAGE ERRORS: " + " | ".join(dict.fromkeys(self.errors[-5:])))
-            self.errors.clear()
+            if show_errors:
+                lines.append("\nPAGE SCRIPT ERRORS: " + " | ".join(dict.fromkeys(self.errors[-10:])))
+                self.errors.clear()
+            else:
+                lines.append(f"\n(The site's own scripts logged {len(self.errors)} error(s). This is normal and does not "
+                             f"mean the page failed. Only if testing this website: browser_read(show_errors=true).)")
         if self.downloads:
             lines.append("\nDOWNLOADED: " + ", ".join(self.downloads))
             self.downloads.clear()
@@ -204,6 +211,19 @@ class BrowserService:
             if loc.count() == 0:
                 raise LookupError(f"Item [{n}] is gone (the page changed). Call browser_read to get fresh numbers.")
             return loc.first, self.elements[n]
+        # 1) match the names in the latest page view: exact, then starts-with, then contains (case-insensitive)
+        want = s.lower()
+        for test in (lambda l: l == want, lambda l: l.startswith(want), lambda l: want in l):
+            for n, e in self.elements.items():
+                if e["label"] and test(e["label"].lower()):
+                    loc = self.page.locator(f'[data-agent-id="{n}"]')
+                    if loc.count():
+                        return loc.first, e
+        # 2) anything else on the page with that accessible name or text
+        for role in ("button", "link", "textbox", "combobox", "checkbox", "tab", "menuitem"):
+            loc = self.page.get_by_role(role, name=s, exact=True)
+            if loc.count():
+                return loc.first, {"kind": role, "label": s, "pw": False}
         for role in ("button", "link", "textbox", "combobox", "checkbox", "tab", "menuitem"):
             loc = self.page.get_by_role(role, name=s)
             if loc.count():
@@ -214,9 +234,13 @@ class BrowserService:
         loc = self.page.get_by_text(s)
         if loc.count():
             return loc.first, {"kind": "text", "label": s, "pw": False}
-        raise LookupError(f"Nothing called '{s}' on this page. Use an item number from the page view.")
+        import difflib
+        close = difflib.get_close_matches(s, [e["label"] for e in self.elements.values() if e["label"]], n=3, cutoff=0.5)
+        raise LookupError(f"Nothing called '{s}' on this page." + (f" Similar: {', '.join(close)}." if close else "")
+                          + " Check the page view (browser_read, or scroll='down' for more items).")
 
     def close(self):
+        self.last_page = ""
         try:
             if self.context:
                 self.context.close()
@@ -261,6 +285,17 @@ def _available(ctx) -> bool:
     except ImportError:
         return False
     return bool(os.environ.get("DISPLAY")) or bool(ctx.config.get("browser.headless", False))
+
+
+def _open(ctx) -> bool:
+    """Follow-up tools are only offered while a browser is open: fewer tools for the model to choose from."""
+    return _available(ctx) and _svc.context is not None
+
+
+def session_state(ctx) -> str:
+    if _svc.context is not None and _svc.last_page:
+        return f"The agent's browser is open on {_svc.last_page}"
+    return ""
 
 
 def _looks_like_url(s: str) -> bool:
@@ -309,10 +344,11 @@ def browser_open(ctx, url: str) -> str:
     description="Show the current browser page again (text + numbered items). Use part=2,3… for more text of a long "
                 "page, or scroll='down'/'up' to load and number more items.",
     params={"part": {"type": "integer", "description": "which part of the text, default 1"},
-            "scroll": {"type": "string", "enum": ["none", "down", "up", "top", "bottom"]}},
-    permission="auto", available=_available,
+            "scroll": {"type": "string", "enum": ["none", "down", "up", "top", "bottom"]},
+            "show_errors": {"type": "boolean", "description": "list the page's script errors (for website testing)"}},
+    permission="auto", available=_open,
 )
-def browser_read(ctx, part: int = 1, scroll: str = "none") -> str:
+def browser_read(ctx, part: int = 1, scroll: str = "none", show_errors: bool = False) -> str:
     def read(s):
         s.ensure()
         if scroll in ("down", "up"):
@@ -321,7 +357,7 @@ def browser_read(ctx, part: int = 1, scroll: str = "none") -> str:
         elif scroll in ("top", "bottom"):
             s.page.evaluate(f"window.scrollTo(0, {'0' if scroll == 'top' else 'document.body.scrollHeight'})")
             time.sleep(0.6)
-        return s.view(part=int(part))
+        return s.view(part=int(part), show_errors=show_errors)
     return _run(ctx, read)
 
 
@@ -334,10 +370,10 @@ def _click_risk(args):
 
 
 @tool(
-    description="Click an item on the current page by its [number] from the page view (or its exact visible text). "
-                "Returns the updated page.",
-    params={"element": {"type": "string", "description": "item number, e.g. '12'"}},
-    permission=_click_risk, available=_available,
+    description="Click a link or button on the current page: give its exact visible text (e.g. 'Budgeter', 'Sign in') "
+                "or its item number from the latest page view. Returns the new page.",
+    params={"element": {"type": "string", "description": "link/button text, or item number"}},
+    permission=_click_risk, available=_open,
 )
 def browser_click(ctx, element: str) -> str:
     def click(s):
@@ -377,7 +413,7 @@ def _type_risk(args):
     params={"element": {"type": "string", "description": "item number of the field"},
             "text": {"type": "string", "description": "what to type, or the dropdown option"},
             "submit": {"type": "boolean", "description": "press Enter after typing"}},
-    permission=_type_risk, available=_available,
+    permission=_type_risk, available=_open,
 )
 def browser_type(ctx, element: str, text: str, submit: bool = False) -> str:
     def typ(s):
@@ -415,7 +451,7 @@ def browser_type(ctx, element: str, text: str, submit: bool = False) -> str:
 
 @tool(
     description="Go back to the previous page in the browser.",
-    permission="auto", available=_available,
+    permission="auto", available=_open,
 )
 def browser_back(ctx) -> str:
     def back(s):
@@ -433,7 +469,7 @@ def browser_back(ctx) -> str:
     params={"question": {"type": "string", "description": "optional: what to check in the screenshot"},
             "device": {"type": "string", "enum": ["desktop", "phone", "tablet"]},
             "full_page": {"type": "boolean", "description": "whole page instead of the visible part"}},
-    permission="auto", available=_available,
+    permission="auto", available=_open,
 )
 def browser_screenshot(ctx, question: str = "", device: str = "desktop", full_page: bool = False) -> str:
     folder = Path.home() / "Pictures" / "agent-screenshots"
@@ -481,7 +517,7 @@ def browser_screenshot(ctx, question: str = "", device: str = "desktop", full_pa
 
 @tool(
     description="Close the agent's browser window.",
-    permission="auto", available=_available,
+    permission="auto", available=_open,
 )
 def browser_close(ctx) -> str:
     return _run(ctx, lambda s: (s.close(), "Browser closed.")[1])

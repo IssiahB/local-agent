@@ -30,7 +30,9 @@ def test_browser_flow(make_agent, site, tmp_path, monkeypatch):
     try:
         v = b.browser_open(ctx, site + "/index.html")
         assert "PAGE: Test Shop" in v and "Rendered by JavaScript: 3 laptops" in v   # JS content visible
-        assert "test console error" in v                                              # page errors reported
+        assert "logged" in v and "test console error" not in v                          # errors summarised…
+        assert "test console error" in b.browser_read(ctx, show_errors=True)            # …and listed on request
+        assert "browser is open on 'Test Shop'" in b.session_state(ctx)
         num = {e["label"]: e["n"] for e in b._svc.elements.values()}
         assert "PASSWORD field" in v and "dropdown: Size" in v and "options: Small | Medium | Large" in v
 
@@ -48,6 +50,10 @@ def test_browser_flow(make_agent, site, tmp_path, monkeypatch):
         v = b.browser_type(ctx, str(num["Search products"]), "laptop", submit=True)
         assert "You searched for: laptop" in v
         assert "PAGE: Test Shop" in b.browser_back(ctx)
+        # click by name, case-insensitive, prefers exact match over "About (new tab)"
+        assert "PAGE: About" in b.browser_click(ctx, "about us")
+        b.browser_back(ctx)
+        assert "Nothing called 'Abuot us'" in b.browser_click(ctx, "Abuot us")
         # click by visible text, and new tab is followed
         v = b.browser_click(ctx, "About (new tab)")
         assert "Family run since 1999" in v and "tabs open" in v

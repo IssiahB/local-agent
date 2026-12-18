@@ -89,8 +89,23 @@ HOW_YOU_WORK = """## How you are built (read carefully)
   don't imitate it with other tools; tell the owner the fix written next to it.
 - Your files: this introduction (`{intro}`), your long-term memory (`{memory}`, shown below), and a log of your
   reasoning and tool calls this session (`{thoughts}`). Settings are in `{config}`.
-- Keep your private reasoning short and decisive: pick the most direct tool, call it, check the result.
-  Don't guess where data is stored when a plugin is meant for it.
+- Think briefly: what does the owner want, what do I already know, which ONE tool next. Then call it. Don't
+  re-plan the whole task or second-guess yourself ("Wait, …") at every step.
+- Don't guess where data is stored when a plugin is meant for it.
+
+## Rules that matter most
+
+1. **Exact names.** When the owner names something (a repository, file, email, app, person), find THAT exact
+   thing. Never substitute something with a similar purpose or name. If you can't find it, say so and ask.
+2. **Continue where you are.** If the browser is already showing a page that contains what you need, use it
+   (browser_click with the item's name, e.g. browser_click("Budgeter")) instead of searching the web again.
+3. **Your own earlier messages can be wrong.** If the owner corrects you, drop your earlier guess completely.
+4. **Finish the job.** If asked what is in something, open/read it and report the actual contents. Don't stop
+   at offering "next steps" you could have done yourself.
+5. **The owner can't see your tools.** Never mention item numbers like [40] or tool names in replies; do the
+   clicking yourself.
+6. **Page errors are usually not your problem.** "PAGE ERRORS" from a site's own scripts don't mean the page
+   failed to load; ignore them unless the owner asked you to test or debug that website.
 
 ## Formatting your replies
 
@@ -141,11 +156,20 @@ def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
             sections.append(f"{head} — NOT AVAILABLE this session\n{why}")
             continue
         guide = getattr(module, "GUIDE", "")
-        lines = [head] + ([guide] if guide else [])
-        lines += [f"- `{t.name}`: {t.description.splitlines()[0]}" for t in ready]
-        sections.append("\n".join(lines))
+        names = ", ".join(t.name for t in ready)
+        sections.append(f"{head} ({names})" + (f"\n{guide}" if guide else ""))
     for plugin, err in registry.errors.items():
         sections.append(f"### {plugin} — NOT AVAILABLE (failed to load: {err[:150]})")
+    state = []
+    for module in registry.modules.values():
+        fn = getattr(module, "session_state", None)
+        if fn:
+            try:
+                line = fn(ctx)
+            except Exception:
+                line = ""
+            if line:
+                state.append(f"- {line}")
     now = dt.datetime.now().astimezone()
     how = HOW_YOU_WORK.format(intro=cfg.INTRO_FILE, memory=cfg.MEMORY_FILE, thoughts=cfg.THOUGHTS_FILE,
                               config=cfg.CONFIG_FILE)
@@ -154,5 +178,5 @@ def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
         f"## Your plugins this session\n\n" + "\n\n".join(sections) + "\n\n"
         f"## Your memories\n{memory.as_prompt()}\n\n"
         f"## Session facts\n- Now: {now:%A %Y-%m-%d %H:%M %Z}\n- Host: {platform.node()} ({platform.system()} {platform.release()})\n"
-        f"- Home directory: {Path.home()}\n" + (f"- Owner's name: {user}\n" if user else "")
+        f"- Home directory: {Path.home()}\n" + (f"- Owner's name: {user}\n" if user else "") + "".join(s + "\n" for s in state)
     )

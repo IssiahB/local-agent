@@ -59,3 +59,17 @@ def test_forget_guard(make_agent):
 def test_fetch_page_rejects_non_urls(make_agent):
     agent, _ = make_agent()
     assert "not a web address" in agent.registry.tools["fetch_page"].func(agent.ctx, "latest news about mint")
+
+
+def test_every_tool_is_bound_to_its_own_function(make_agent):
+    """Regression: a helper placed under @tool once replaced gmail_read with a tool called '_uid'."""
+    agent, _ = make_agent()
+    for name, t in agent.registry.tools.items():
+        assert not name.startswith("_"), f"private function registered as tool: {name}"
+        assert t.func.__name__ == name or t.name == name
+        params = list(__import__("inspect").signature(t.func).parameters)
+        assert params[0] == "ctx", f"{name}: first parameter must be ctx"
+        for p in t.params:
+            assert p in params, f"{name}: declared parameter {p!r} is not an argument of the function"
+    for expected in ("gmail_search", "gmail_read", "gmail_draft", "browser_open", "launch_app", "list_apps"):
+        assert expected in agent.registry.tools

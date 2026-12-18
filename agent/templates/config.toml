@@ -15,7 +15,7 @@ vision_model = "qwen3-vl:8b"      # used only when the agent looks at the screen
 # "norm1000": model returns coords in 0..1000 (Qwen3-VL). "absolute": pixel coords of the image sent (Qwen2.5-VL).
 vision_coords = "norm1000"
 num_ctx = 12288                   # context window (tokens). 8 GB VRAM: keep <= 16384
-temperature = 0.6
+temperature = "auto"              # "auto" = Qwen3's recommended settings for thinking / non-thinking mode
 keep_alive = "15m"                # keep model in VRAM this long after last use
 max_tool_output_chars = 6000
 

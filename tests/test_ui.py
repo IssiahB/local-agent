@@ -44,3 +44,35 @@ def test_close_hides_and_quit_button(make_agent, monkeypatch, fake_ollama):
     assert "Quit" in [b.text() for b in w.findChildren(QPushButton)]
     w.quit_app()
     assert quits == [1]
+
+
+def test_panels_keep_scroll_position_while_streaming(make_agent, fake_ollama):
+    from agent import config as cfg
+    from PySide6.QtWidgets import QApplication
+    cfg.ensure_user_files()
+    cfg.CONFIG_FILE.write_text(f'[llm]\nhost = "{fake_ollama.url}"\n')
+    app = QApplication.instance() or QApplication([])
+    from agent.ui.main_window import MainWindow
+    w = MainWindow()
+    w.resize(900, 500)
+    w.show()
+    w._thought_header("first")
+    for i in range(300):
+        w.on_event("thinking", f"line {i} of reasoning\n")
+    w.transcript = [["user", "q"], ["assistant", "\n\n".join(f"paragraph {i}" for i in range(200))]]
+    w._dirty = True
+    w._render()
+    app.processEvents()
+    tb, cb = w.thoughts.verticalScrollBar(), w.chat.verticalScrollBar()
+    assert tb.maximum() > 100 and cb.maximum() > 100
+    tb.setValue(50)                      # user scrolls up in both panels
+    cb.setValue(60)
+    for i in range(50):                  # agent keeps streaming
+        w.on_event("thinking", f"more {i}\n")
+        w.on_event("token", " more")
+    w._render()
+    app.processEvents()
+    assert tb.value() == 50 and cb.value() == 60
+    tb.setValue(tb.maximum())            # back at the bottom: follows again
+    w.on_event("thinking", "x\n" * 20)
+    assert tb.value() == tb.maximum()

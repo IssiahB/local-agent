@@ -212,12 +212,6 @@ def gmail_search(ctx, period: str = "any", unread_only: bool = False, sender: st
     return UNTRUSTED + f"Gmail query: {q_text} — {len(all_uids)} match(es){more}\n\n" + "\n".join(lines)
 
 
-@tool(
-    description="Read one email by the id shown in gmail_search results (does not mark it as read).",
-    params={"email_id": {"type": "string", "description": "the number in [brackets] from gmail_search"},
-            "max_chars": {"type": "integer", "description": "default 5000"}},
-    permission="auto", available=_configured,
-)
 def _uid(email_id) -> str | None:
     m = re.fullmatch(r"\s*\[?\s*(\d+)\s*\]?\s*", str(email_id))
     return m.group(1) if m else None
@@ -227,6 +221,12 @@ _BAD_ID = ("'{}' is not an email id. Ids are the numbers in [brackets] at the st
            "result, e.g. 4821. Run gmail_search first.")
 
 
+@tool(
+    description="Read one email by the id shown in gmail_search results (does not mark it as read).",
+    params={"email_id": {"type": "string", "description": "the number in [brackets] from gmail_search"},
+            "max_chars": {"type": "integer", "description": "default 5000"}},
+    permission="auto", available=_configured,
+)
 def gmail_read(ctx, email_id: str, max_chars: int = 5000) -> str:
     uid = _uid(email_id)
     if not uid:

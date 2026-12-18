@@ -245,9 +245,16 @@ class Agent:
             return len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", ""))) + 2000 * len(m.get("images", []))
         # Always keep the current turn (from the latest user message on); add older turns while they fit.
         last_user = max((i for i, m in enumerate(self.history) if m["role"] == "user"), default=0)
+        old_limit = 600  # tool results from earlier requests are shortened: the answer already used them
+
+        def shrink(m):
+            c = m.get("content") or ""
+            if m["role"] == "tool" and len(c) > old_limit:
+                return {**m, "content": c[:old_limit] + f"\n…[earlier result shortened; run the tool again if you need it]"}
+            return m
         msgs = list(self.history[last_user:])
         used = sum(map(size, msgs))
-        for m in reversed(self.history[:last_user]):
+        for m in reversed([shrink(m) for m in self.history[:last_user]]):
             if used + size(m) > budget:
                 break
             msgs.insert(0, m)
@@ -256,14 +263,24 @@ class Agent:
             msgs.pop(0)
         return [{"role": "system", "content": system}] + msgs
 
+    def _sampling(self) -> dict:
+        """Qwen3's recommended settings: thinking T=0.6/top_p=0.95, non-thinking T=0.7/top_p=0.8, top_k=20.
+        Greedy or high-temperature sampling makes its reasoning loop ("Wait, …") and repeat itself."""
+        think = bool(self.config.get("agent.think"))
+        opts = {"num_ctx": int(self.config.get("llm.num_ctx", 12288)), "top_k": 20, "min_p": 0,
+                "temperature": 0.6 if think else 0.7, "top_p": 0.95 if think else 0.8}
+        t = self.config.get("llm.temperature", "auto")
+        if t not in (None, "", "auto"):
+            opts["temperature"] = float(t)
+        return opts
+
     def _call_model(self, tools: list[Tool]) -> Reply:
         self.hooks.on_event("status", "thinking…")
         think_buf: list[str] = []
         reply = self.llm.chat(
             self.config.get("llm.model"), self._messages(), [t.schema() for t in tools] or None,
             think=bool(self.config.get("agent.think")),
-            options={"num_ctx": int(self.config.get("llm.num_ctx", 12288)),
-                     "temperature": float(self.config.get("llm.temperature", 0.6))},
+            options=self._sampling(),
             on_token=lambda t: self.hooks.on_event("token", t),
             on_thinking=lambda t: (think_buf.append(t), self.hooks.on_event("thinking", t)),
             should_stop=self._stop.is_set,

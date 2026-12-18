@@ -14,7 +14,7 @@ def test_plain_answer_and_system_prompt(make_agent, fake_ollama):
     fake_ollama.replies = [{"content": "Hello there", "thinking": "user greeted me"}]
     assert agent.run("hi").strip() == "Hello there"
     system = fake_ollama.requests[0]["messages"][0]["content"]
-    assert "You are **Nova**" in system and "`remember`" in system
+    assert "You are **Nova**" in system and "remember, recall, forget" in system
     assert "### claude_collab — NOT AVAILABLE" in system and "Which tool for which job" in system
     assert fake_ollama.requests[0]["think"] is True
     log = cfg.THOUGHTS_FILE.read_text()
@@ -192,7 +192,7 @@ def test_gmail_appears_after_setup_while_running(make_agent, fake_ollama, monkey
     assert "gmail_search" in names
     assert agent.config.get("escalation.enabled") is True
     system = req["messages"][0]["content"]
-    assert "### gmail\nThe owner's email is Gmail" in system and "period='today'" in system
+    assert "### gmail (gmail_search, gmail_read, gmail_draft)\nThe owner's email is Gmail" in system and "period='today'" in system
 
 
 def test_string_arguments_are_coerced(make_agent, fake_ollama, tmp_path):

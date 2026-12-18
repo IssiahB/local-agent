@@ -152,6 +152,7 @@ class MainWindow(QMainWindow):
         tl.setContentsMargins(12, 10, 8, 8)
         tl.addWidget(QLabel("THOUGHTS & TOOL CALLS", objectName="thoughtsTitle"))
         self.thoughts = QPlainTextEdit(readOnly=True, objectName="thoughts")
+        self.thoughts.setCenterOnScroll(False)
         self.thoughts.setPlaceholderText("The agent's reasoning and every tool it uses appear here.\n"
                                          "Also saved to thoughts.log.")
         tl.addWidget(self.thoughts)
@@ -302,6 +303,9 @@ class MainWindow(QMainWindow):
         if not text or (self.worker and self.worker.isRunning()):
             return
         self.input.clear()
+        self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
+        tb = self.thoughts.verticalScrollBar()
+        tb.setValue(tb.maximum())
         self._thought_header(text)
         self.transcript += [["user", text], ["assistant", ""]]
         self._dirty = True
@@ -381,13 +385,15 @@ class MainWindow(QMainWindow):
         return f
 
     def _thought(self, text: str, style: str = "") -> None:
+        """Append to the thoughts panel. Follows new text only while you're at the bottom; if you've
+        scrolled up to read, your position is kept."""
         bar = self.thoughts.verticalScrollBar()
-        at_bottom = bar.value() >= bar.maximum() - 20
+        old = bar.value()
+        follow = old >= bar.maximum() - 4
         cur = QTextCursor(self.thoughts.document())
         cur.movePosition(QTextCursor.End)
         cur.insertText(text, self._fmt(style))
-        if at_bottom:
-            bar.setValue(bar.maximum())
+        bar.setValue(bar.maximum() if follow else old)
 
     def _thought_header(self, prompt: str) -> None:
         """Start a clearly separated section in the thoughts panel for each request."""
@@ -406,11 +412,11 @@ class MainWindow(QMainWindow):
             self.chat.setHtml(welcome_html(self.p, self.name, SUGGESTIONS))
             return
         bar = self.chat.verticalScrollBar()
-        at_bottom = bar.value() >= bar.maximum() - 30
+        old = bar.value()
+        follow = old >= bar.maximum() - 30
         busy = bool(self.worker and self.worker.isRunning())
         self.chat.setHtml(render_transcript(self.transcript, self.p, self.name, busy))
-        if at_bottom:
-            bar.setValue(bar.maximum())
+        bar.setValue(bar.maximum() if follow else old)  # setHtml jumps to the top; put the view back
 
     # ---------- voice ----------
     def _speaker(self):

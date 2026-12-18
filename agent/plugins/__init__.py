@@ -18,6 +18,7 @@ Built-in plugins live in this package; your own go in ~/.config/local-agent/plug
 Optional module-level variables, shown to the model in its system prompt:
     GUIDE = "When and how to use this plugin's tools."
     UNAVAILABLE = "Why the tools may be missing and how the owner can fix it."
+    def session_state(ctx) -> str: ...   # one line of live state for the prompt, e.g. "Browser is on <url>"
 """
 from __future__ import annotations
 
