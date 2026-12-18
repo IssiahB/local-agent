@@ -143,7 +143,8 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     p = argparse.ArgumentParser(prog="local-agent", description="Your personal local AI agent.")
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("gui", help="open the chat window (default)")
+    g = sub.add_parser("gui", help="open the chat window (default)")
+    g.add_argument("--hidden", action="store_true", help="start in the background (e.g. at login)")
     sub.add_parser("popup", help="quick-ask popup (bind to a hotkey)")
     sub.add_parser("chat", help="chat in the terminal")
     a = sub.add_parser("ask", help="one-shot question from the terminal")
@@ -153,7 +154,7 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.cmd in (None, "gui"):
         from .ui.main_window import run_gui
-        return run_gui()
+        return run_gui(start_hidden=getattr(args, "hidden", False))
     if args.cmd == "popup":
         from .ui.popup import run_popup
         return run_popup()

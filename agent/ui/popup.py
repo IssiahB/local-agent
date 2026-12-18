@@ -11,8 +11,9 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QTextBrowser, QVBoxLayout, QWidget
 
 from ..core import Agent
-from .common import Bridge, Worker, clean
+from .common import Bridge, Worker
 from .main_window import app_icon
+from .theme import md_to_html, palette, stylesheet
 
 
 class Popup(QWidget):
@@ -21,14 +22,17 @@ class Popup(QWidget):
         self.bridge = Bridge(self)
         self.agent = Agent(hooks=self.bridge, reset_thoughts=False)
         self.setWindowIcon(app_icon())
-        self.setStyleSheet("QWidget{background:#1f2430;color:#e6e6e6;font-size:15px}"
-                           "QLineEdit{border:1px solid #3b4252;border-radius:8px;padding:10px;font-size:17px}"
-                           "QTextBrowser{border:none}")
+        self.p = palette(self.agent.config.get("ui.theme", "dark"))
+        QApplication.instance().setStyleSheet(stylesheet(self.p) + f"""
+            #popup {{ background: {self.p['panel']}; border: 1px solid {self.p['accent']}; border-radius: 14px; }}
+            #popup QTextBrowser {{ background: {self.p['panel']}; border: none; font-size: 11pt; }}
+            #popup QLabel {{ background: transparent; color: {self.p['muted']}; font-size: 9pt; }}""")
+        self.setObjectName("popup")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         name = self.agent.config.get("agent.name", "Atlas")
         self.input = QLineEdit(placeholderText=f"Ask {name}…  (Enter to send · Esc to close)")
         self.input.returnPressed.connect(self.send)
         self.status = QLabel("")
-        self.status.setStyleSheet("color:#8a93a6;font-size:12px")
         self.out = QTextBrowser(openExternalLinks=True)
         self.out.hide()
         lay = QVBoxLayout(self)
@@ -75,7 +79,7 @@ class Popup(QWidget):
         if getattr(self, "_shown", None) == self.text:
             return
         self._shown = self.text
-        self.out.setMarkdown(clean(self.text) or "…")
+        self.out.setHtml(md_to_html(self.text, self.p) or f'<i style="color:{self.p["muted"]}">Thinking…</i>')
         self.out.verticalScrollBar().setValue(self.out.verticalScrollBar().maximum())
 
 

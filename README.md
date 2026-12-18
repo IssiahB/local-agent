@@ -46,7 +46,7 @@ or run `sudo apt clean` first.
 
 | How | Command |
 |---|---|
-| Chat window | Menu → **Local Agent**, or `local-agent`. **Quit** (top-right), Ctrl+Q, or the window's ✕ fully exits. |
+| Chat window | Menu → **Local Agent**, or `local-agent`. The window's ✕ only hides it, so the agent keeps running in the background (reopen it from the menu or the panel icon). **Quit** (top-right) or Ctrl+Q shuts it down. |
 | Quick ask from anywhere | **Ctrl+Alt+Space**, or `local-agent popup` |
 | Terminal chat | `local-agent chat` |
 | One-shot question | `local-agent ask "what's using my disk space?"` |
@@ -60,10 +60,16 @@ Example requests:
 - "Open Firefox, go to my bank's website and tell me what's on the page" (screen control)
 - "Remember that my main project is in ~/code/shop and uses Django"
 
-The window has three toggles:
-- **Deep thinking:** Qwen3's reasoning mode. Smarter on multi-step tasks, but a few seconds slower. Turn it off for quick chat.
-- **Ask Claude when needed:** see below.
-- **Speak replies:** reads answers aloud.
+The header has four toggles:
+- **🧠 Deep thinking:** Qwen3's reasoning mode. Smarter on multi-step tasks, but a few seconds slower. Turn it off for quick chat.
+- **✦ Ask Claude:** see below.
+- **🔊 Speak:** reads answers aloud.
+- **💭 Thoughts:** shows or hides the live reasoning and tool-call panel.
+
+Replies are rendered as Markdown: headings, lists, tables and highlighted code. The agent is told this, so it
+formats its answers to be easy to scan. Switch between the **dark and light themes** from the ☰ menu, or set
+`[ui] theme` in `config.toml`. Use `./install.sh --autostart` (or `local-agent gui --hidden`) to start the
+agent in the background when you log in.
 
 ## The agent's files
 

@@ -114,7 +114,8 @@ Categories=Utility;
 DESK
 if (( AUTOSTART )); then
   mkdir -p "$HOME/.config/autostart"
-  cp "$HOME/.local/share/applications/local-agent.desktop" "$HOME/.config/autostart/"
+  sed 's|local-agent gui|local-agent gui --hidden|' "$HOME/.local/share/applications/local-agent.desktop" \
+    > "$HOME/.config/autostart/local-agent.desktop"
 fi
 
 if (( WITH_HOTKEY )) && command -v gsettings >/dev/null && gsettings list-schemas | grep -q org.cinnamon.desktop.keybindings; then

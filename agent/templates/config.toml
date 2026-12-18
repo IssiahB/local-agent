@@ -5,7 +5,7 @@
 name = "Atlas"            # what the agent calls itself
 user_name = ""            # what it should call you (also editable in INTRODUCTION.md)
 max_steps = 15            # max tool calls per request before it stops and reports
-close_to_tray = false     # true: the window's X hides the app to the system tray instead of quitting
+close_to_tray = true      # the window's X keeps the agent running in the background; the Quit button exits
 think = true              # Qwen3 "thinking" mode: smarter, a bit slower. Toggle in the GUI too.
 
 [llm]
@@ -52,3 +52,7 @@ speak_replies = false      # read every reply aloud
 
 [desktop]
 screenshot_max_width = 1280   # screenshots are downscaled before going to the vision model
+
+[ui]
+theme = "dark"            # "dark" or "light" (also switchable from the ☰ menu)
+show_thoughts = true      # show the thoughts panel at start
