@@ -118,8 +118,8 @@ IMAGE_WIDTH = 380
 
 
 def file_url(path: str) -> str:
-    from urllib.parse import quote
-    return "file://" + quote(str(Path(path).expanduser()))
+    """file:///home/x/a.png or file:///C:/Users/x/a.png (spaces etc. escaped)."""
+    return Path(path).expanduser().absolute().as_uri()
 
 
 def render_transcript(items: list, p: dict, name: str, busy: bool) -> str:

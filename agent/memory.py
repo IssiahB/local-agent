@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 from . import config as cfg
+from .system import describe, shell_name
 
 
 class Memory:
@@ -220,6 +221,6 @@ def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
         f"{intro}\n\n{how}\n"
         f"## Your plugins this session\n\n" + "\n\n".join(sections) + "\n\n"
         f"## Your memories\n{memory.as_prompt()}\n\n"
-        f"## Session facts\n- Now: {now:%A %Y-%m-%d %H:%M %Z}\n- Host: {platform.node()} ({platform.system()} {platform.release()})\n"
+        f"## Session facts\n- Now: {now:%A %Y-%m-%d %H:%M %Z}\n- Computer: {platform.node()} ({describe()}; shell: {shell_name()})\n"
         f"- Home directory: {Path.home()}\n" + (f"- Owner's name: {user}\n" if user else "") + "".join(s + "\n" for s in state)
     )

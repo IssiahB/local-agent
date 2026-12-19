@@ -156,13 +156,13 @@ def main(argv=None) -> int:
                               a.fps, a.seed))
         return 0
     except ImportError as e:
-        say("ERROR", f"video generation isn't installed ({e.name}). Run: local-agent setup-video")
+        say("ERROR", f"video generation isn't installed ({e.name}). Run: local-agent setup video")
     except Exception as e:
         msg = str(e)
         low = msg.lower()
         if "local_files_only" in low or "cannot find" in low or "offline" in low or "does not appear to have" in low \
                 or type(e).__name__ in ("LocalEntryNotFoundError", "EntryNotFoundError"):
-            msg = "the video model isn't downloaded yet. Run: local-agent setup-video"
+            msg = "the video model isn't downloaded yet. Run: local-agent setup video"
         elif "out of memory" in low:
             msg = "the graphics card ran out of memory. Try a shorter or smaller video, or close other GPU programs."
         else:

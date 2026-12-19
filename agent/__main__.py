@@ -1,4 +1,4 @@
-"""Command line entry point:  local-agent [gui|popup|chat|ask|doctor|setup-gmail]"""
+"""Command line entry point. Run `local-agent --help` for the commands."""
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,7 @@ def cmd_chat(args) -> int:
     agent = Agent()
     name = agent.config.get("agent.name")
     print(f"{name} (local, {agent.config.get('llm.model')}). Type /quit to exit, /new for a new chat, "
-          f"/claude on|off, /think on|off.\n")
+          f"/claude on|off, /think on|off, /model <name> to switch models.\n")
     while True:
         try:
             text = input("you › ").strip()
@@ -28,6 +28,19 @@ def cmd_chat(args) -> int:
             return 0
         if text == "/new":
             agent.reset()
+            continue
+        if text.startswith("/model"):
+            from . import models
+            new = text[6:].strip()
+            if not new:
+                print(f"  model = {agent.config.get('llm.model')}  (switch: /model <name>; list: local-agent model)")
+                continue
+            if not models.is_installed(agent.config.get("llm.host"), new):
+                print(f"  {new} isn't downloaded. Run: local-agent model use {new}")
+                continue
+            agent.config.set("llm.model", new)
+            models.use(new)
+            print(f"  now using {new}")
             continue
         if text.startswith(("/claude", "/think")):
             key = "escalation.enabled" if text.startswith("/claude") else "agent.think"
@@ -62,65 +75,11 @@ def cmd_auto(args) -> int:
     return 0
 
 
-def _gentle(cmd: list[str]) -> list[str]:
-    """Run big installs/downloads at low CPU and disk priority so the desktop stays responsive."""
-    pre = ["nice", "-n", "15"] if shutil.which("nice") else []
-    if shutil.which("ionice"):
-        pre += ["ionice", "-c", "2", "-n", "7"]
-    return pre + cmd
-
-
-IMAGE_PACKAGES = ["torch>=2.2", "diffusers>=0.27", "transformers>=4.40", "accelerate>=0.30", "safetensors>=0.4"]
-
-
-def cmd_setup_images(args) -> int:
-    """Install the image-generation libraries into the app's venv and download the model once."""
-    import subprocess
-    from .config import Config
-    model = Config().get("images.model", "stabilityai/sdxl-turbo")
-    print("Image generation uses free, open-source software (PyTorch + Hugging Face diffusers)")
-    print(f"and the free model {model}. Download: about 5 GB of libraries + about 7 GB of model.\n")
-    if not args.yes and input("Continue? [y/N] ").strip().lower()[:1] != "y":
-        return 1
-    if subprocess.call(_gentle([sys.executable, "-m", "pip", "install", "--upgrade", *IMAGE_PACKAGES])) != 0:
-        print("\n✘ Installing the libraries failed (see above). Check your internet and disk space.")
-        return 1
-    print(f"\nDownloading {model}… (progress bars below; this can take a while, the desktop stays usable)")
-    code = subprocess.call(_gentle([sys.executable, "-m", "agent.imagegen", "--download", "--model", model]))
-    print("\n✔ Image generation is ready. Restart the app (Quit, then reopen) to use it." if code == 0 else
-          "\n✘ The model download failed (see above). Run this command again to retry.")
-    return code
-
-
-VIDEO_PACKAGES = IMAGE_PACKAGES + ["diffusers>=0.33", "imageio>=2.34", "imageio-ffmpeg>=0.5", "ftfy>=6.1"]
-
-
-def cmd_setup_video(args) -> int:
-    """Install the video libraries into the app's venv and download the video model once."""
-    import subprocess
-    from .config import Config
-    conf = Config()
-    engine = conf.get("video.engine", "animatediff")
-    size = "about 20 GB (Wan 2.1)" if engine == "wan" else "about 4 GB (AnimateDiff-Lightning + a Stable Diffusion 1.5 model)"
-    print("Video generation uses free, open-source software (PyTorch + Hugging Face diffusers).")
-    print(f"Download: about 5 GB of libraries (shared with image generation) + {size}.\n")
-    if not args.yes and input("Continue? [y/N] ").strip().lower()[:1] != "y":
-        return 1
-    if subprocess.call(_gentle([sys.executable, "-m", "pip", "install", "--upgrade", *VIDEO_PACKAGES])) != 0:
-        print("\n✘ Installing the libraries failed (see above). Check your internet and disk space.")
-        return 1
-    cmd = [sys.executable, "-m", "agent.videogen", "--download", "--engine", engine]
-    if conf.get("video.base_model"):
-        cmd += ["--base-model", conf.get("video.base_model")]
-    code = subprocess.call(_gentle(cmd))
-    print("\n✔ Video generation is ready. Restart the app (Quit, then reopen) to use it." if code == 0 else
-          "\n✘ The model download failed (see above). Run this command again to retry.")
-    return code
-
-
 def cmd_doctor(args) -> int:
+    from . import setup
     from .core import Agent
-    from .llm import LLMError
+    from .llm import LLMError, Ollama
+    from .system import describe
     cfg.ensure_user_files()
     conf = cfg.Config.load()
     ok = True
@@ -130,52 +89,127 @@ def cmd_doctor(args) -> int:
         ok &= bool(good)
         print(f"  {'✔' if good else '✘'} {label}" + ("" if good else f"  → {hint}"))
 
-    print("Local Agent doctor\n")
+    print(f"Local Agent doctor · {describe()} · Python {sys.version.split()[0]}\n")
     try:
-        from .llm import Ollama
         models = Ollama(conf.get("llm.host")).ping()
         check("Ollama is running", True)
-        for key in ("llm.model", "llm.vision_model"):
-            m = conf.get(key)
-            check(f"model {m} installed", any(x == m or x == f"{m}:latest" for x in models), f"ollama pull {m}")
+        m = conf.get("llm.model")
+        check(f"model {m} installed", any(x == m or x == f"{m}:latest" for x in models),
+              f"local-agent model use {m}")
     except LLMError as e:
         check("Ollama is running", False, str(e))
-    for tool_, why in (("xdotool", "desktop control"), ("wmctrl", "window list"), ("xclip", "clipboard"),
-                       ("notify-send", "notifications"), ("aplay", "audio playback"), ("piper", "voice output")):
-        check(f"{tool_} ({why})", shutil.which(tool_), "run install.sh, or see README")
-    from pathlib import Path
-    voice = Path(conf.get("voice.piper_voice", "")).expanduser()
-    check("Piper voice file", voice.is_file(), f"missing {voice}: re-run install.sh")
-    check("claude CLI (Ask-Claude collaboration)", shutil.which(conf.get("escalation.command", "claude")),
-          "install: curl -fsSL https://claude.ai/install.sh | bash")
-    claude_dir = Path.home() / ".claude"
-    if shutil.which("claude"):
-        check("claude logged in", (claude_dir / ".credentials.json").exists() or (Path.home() / ".claude.json").exists(),
-              "run `claude` once in a terminal and log in")
-    for mod, why in (("PySide6", "GUI"), ("faster_whisper", "voice input"), ("sounddevice", "microphone"),
-                     ("playwright", "browser plugin")):
-        try:
-            __import__(mod)
-            check(f"python: {mod} ({why})", True)
-        except ImportError:
-            check(f"python: {mod} ({why})", False, "pip install -e '.[gui,voice]'")
-    chrome = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
-    pw_chromium = list((Path.home() / ".cache/ms-playwright").glob("chromium-*"))
-    check("browser for the browser plugin" + (" (Google Chrome)" if chrome else " (Playwright Chromium)" if pw_chromium else ""),
-          chrome or pw_chromium, "install Google Chrome, or: ~/.local/share/local-agent/venv/bin/playwright install chromium")
-    from .plugins.images import _installed
-    check("image generation (optional)", _installed(), "local-agent setup-images")
-    from .plugins.video import _installed as _video_installed
-    check("video generation (optional)", _video_installed(), "local-agent setup-video")
-    from .plugins.gmail import _password
-    addr = conf.get("gmail.address")
-    check("Gmail configured", addr and _password(addr), "local-agent setup-gmail")
+    for mod, why in (("PySide6", "app window"), ("keyring", "password storage")):
+        check(f"python: {mod} ({why})", setup.has_module(mod), "re-run the installer")
+    print("\nOptional features:")
+    for f in setup.FEATURES:
+        good = setup.status(f)
+        print(f"  {'✔' if good else '·'} {f.title:<20} " + ("ready" if good else f"not set up → local-agent setup {f.name}"))
     agent = Agent(conf, reset_thoughts=False)
     print(f"\n  Plugins loaded: {', '.join(agent.registry.plugins)}")
     for n, e in agent.registry.errors.items():
+        ok = False
         print(f"  ✘ plugin {n}: {e}")
     print(f"  Files: {cfg.CONFIG_FILE}\n         {cfg.INTRO_FILE}\n         {cfg.MEMORY_FILE}\n         {cfg.THOUGHTS_FILE}")
     return 0 if ok else 1
+
+
+def cmd_setup(args) -> int:
+    """`local-agent setup` asks about every optional feature; `local-agent setup voice browser` sets up those."""
+    from . import setup
+    cfg.ensure_user_files()
+    if args.names:
+        features = [setup.find(n) for n in args.names]
+        bad = [n for n, f in zip(args.names, features) if f is None]
+        if bad:
+            print(f"Unknown: {', '.join(bad)}. Choose from: {', '.join(f.name for f in setup.FEATURES)}")
+            return 1
+        ok = True
+        for f in features:
+            print(f"{f.title}: {f.what}\nDownload: {f.size}." + (f" {f.note}" if f.note else ""))
+            if not args.yes and not setup.ask("Continue?", True):
+                continue
+            ok &= setup.setup_one(f, yes=args.yes)
+        return 0 if ok else 1
+    assume = "all" if args.all else "none" if args.none else "defaults" if args.yes else None
+    return setup.wizard(assume)
+
+
+def cmd_plugins(args) -> int:
+    from . import setup
+    cfg.ensure_user_files()
+    conf = cfg.Config.load()
+    disabled = list(conf.get("plugins.disabled", []) or [])
+    if args.action in ("enable", "disable"):
+        if not args.name:
+            print("Which plugin? e.g. local-agent plugins disable gmail")
+            return 1
+        f = setup.find(args.name)
+        names = f.plugins if f and f.plugins else [args.name]
+        if args.action == "disable":
+            disabled = sorted(set(disabled) | set(names))
+        else:
+            disabled = [d for d in disabled if d not in names]
+        cfg.save_setting("plugins", "disabled", disabled)
+        print(f"{'Turned off' if args.action == 'disable' else 'Turned on'}: {', '.join(names)}. "
+              "The app picks this up after a restart (Quit, then reopen).")
+        return 0
+    setup.print_status(disabled=disabled)
+    return 0
+
+
+def cmd_model(args) -> int:
+    from . import models
+    cfg.ensure_user_files()
+    conf = cfg.Config.load()
+    host = conf.get("llm.host", "http://127.0.0.1:11434")
+    try:
+        have = models.installed(host)
+    except models.ModelError as e:
+        print(f"✘ {e}")
+        return 1
+    names = {m["name"] for m in have}
+    if args.action in (None, "list"):
+        main, vision = models.current(conf)
+        vram = models.gpu_memory_gb()
+        print(f"Current model:  {main}\nVision model:   {vision or '(none)'}\n"
+              + (f"GPU memory:     {vram} GB\n" if vram else "GPU:            no NVIDIA GPU found (models run on the CPU: slower)\n"))
+        print("Installed:")
+        for m in sorted(have, key=lambda m: m["name"]):
+            tools = models.can_use_tools(host, m["name"])
+            tag = "" if tools is None else "  (can use plugins)" if tools else "  (chat only: no tool support)"
+            mark = "→" if m["name"] in (main, f"{main}:latest") else " "
+            print(f"  {mark} {m['name']:<28} {m['size_gb']:>5} GB{tag}")
+        print("\nRecommended (any Ollama model works too: https://ollama.com/library):")
+        for r in models.RECOMMENDED:
+            fit = "" if not vram else ("  ✔ fits your GPU" if r.vram_gb <= vram + 0.5 else "  ✘ too big for your GPU")
+            print(f"    {r.name:<28} {r.size_gb:>5} GB  {r.note}{fit}")
+        print("\nSwitch:  local-agent model use <name>      (downloads it first if needed)")
+        return 0
+    if not args.name:
+        print(f"Which model? e.g. local-agent model {args.action} qwen3:8b")
+        return 1
+    name = args.name
+    if args.action == "pull" or (args.action == "use" and name not in names and f"{name}:latest" not in names):
+        if args.action == "use":
+            size = next((f" (~{r.size_gb} GB)" for r in models.RECOMMENDED + models.VISION_MODELS if r.name == name), "")
+            if not args.yes and input(f"{name} isn't downloaded yet{size}. Download it now? [Y/n] ").strip().lower()[:1] == "n":
+                return 1
+        from .setup import pull_model
+        print(f"Downloading {name}…")
+        if not pull_model(name):
+            return 1
+        if args.action == "pull":
+            print(f"✔ Downloaded {name}. Use it with: local-agent model use {name}")
+            return 0
+    tools = models.can_use_tools(host, name)
+    if tools is False and not args.vision:
+        print(f"⚠ {name} can't call tools, so the agent's plugins won't work with it (chat only).")
+    if args.vision and "vision" not in models.capabilities(host, name) and models.capabilities(host, name):
+        print(f"⚠ {name} doesn't seem to understand images; screen control may not work with it.")
+    models.use(name, vision=args.vision)
+    print(f"✔ The agent now uses {name}" + (" for vision" if args.vision else "")
+          + ". Open windows switch on their next message.")
+    return 0
 
 
 def cmd_setup_gmail(args) -> int:
@@ -198,10 +232,7 @@ def cmd_setup_gmail(args) -> int:
         print(f"Login failed: {e}")
         return 1
     keyring.set_password(KEYRING_SERVICE, addr, pw)
-    text = cfg.CONFIG_FILE.read_text(encoding="utf-8")
-    import re
-    text = re.sub(r'(?m)^address\s*=\s*".*?"', f'address = "{addr}"', text, count=1)
-    cfg.CONFIG_FILE.write_text(text, encoding="utf-8")
+    cfg.save_setting("gmail", "address", addr)
     print("✔ Logged in. Password saved in your system keyring; address saved in config.toml.")
     return 0
 
@@ -219,23 +250,44 @@ def _fix_path() -> None:
 def main(argv=None) -> int:
     import logging
     _fix_path()
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles/pipes may not be UTF-8: never crash on ✔
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
-    p = argparse.ArgumentParser(prog="local-agent", description="Your personal local AI agent.")
-    sub = p.add_subparsers(dest="cmd")
+    p = argparse.ArgumentParser(prog="local-agent", description="Your personal local AI agent.",
+                                epilog="Start here: `local-agent` opens the app. `local-agent setup` adds optional "
+                                       "features. `local-agent model` switches the AI model.")
+    sub = p.add_subparsers(dest="cmd", metavar="command")
     g = sub.add_parser("gui", help="open the chat window (default)")
     g.add_argument("--hidden", action="store_true", help="start in the background (e.g. at login)")
     sub.add_parser("popup", help="quick-ask popup (bind to a hotkey)")
     sub.add_parser("chat", help="chat in the terminal")
     a = sub.add_parser("ask", help="one-shot question from the terminal")
     a.add_argument("text", nargs="+")
-    au = sub.add_parser("auto", help="let the agent run on its own (it picks its own tasks)")
-    au.add_argument("--rounds", type=int, default=None, help="tasks before it wraps up (default: config, 5)")
+    au = sub.add_parser("auto", help="give the agent free time: it does whatever it wants")
+    au.add_argument("--rounds", type=int, default=None, help="turns before it stops (default: config, 5)")
+    st = sub.add_parser("setup", help="set up optional features (voice, browser, Gmail, images…)",
+                        description="With no names, asks about each optional feature. With names, sets those up.")
+    st.add_argument("names", nargs="*", help="e.g. voice browser gmail claude images video vision desktop hotkey")
+    st.add_argument("--yes", "-y", action="store_true", help="accept the suggested answers / don't ask")
+    st.add_argument("--all", action="store_true", help="set up every feature")
+    st.add_argument("--none", action="store_true", help="just list what's available")
+    pl = sub.add_parser("plugins", help="show which plugins are ready; turn them on or off")
+    pl.add_argument("action", nargs="?", choices=["list", "enable", "disable"], default="list")
+    pl.add_argument("name", nargs="?")
+    md = sub.add_parser("model", help="list, download or switch the AI model",
+                        description="Plug-and-play models: any Ollama model works (https://ollama.com/library).")
+    md.add_argument("action", nargs="?", choices=["list", "use", "pull"], default="list")
+    md.add_argument("name", nargs="?", help="e.g. qwen3:8b, llama3.1:8b, qwen3:14b")
+    md.add_argument("--vision", action="store_true", help="set the vision model instead of the main one")
+    md.add_argument("--yes", "-y", action="store_true", help="download without asking")
     sub.add_parser("doctor", help="check that everything is installed")
-    sub.add_parser("setup-gmail", help="connect your Gmail (read + drafts)")
-    si = sub.add_parser("setup-images", help="install free image generation (about 12 GB)")
-    si.add_argument("--yes", action="store_true", help="don't ask for confirmation")
-    sv = sub.add_parser("setup-video", help="install free video generation")
-    sv.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+    for old, feature in (("setup-gmail", "gmail"), ("setup-images", "images"), ("setup-video", "video")):
+        o = sub.add_parser(old, help=f"same as: local-agent setup {feature}")
+        o.add_argument("--yes", "-y", action="store_true")
+        o.set_defaults(names=[feature], all=False, none=False)
     args = p.parse_args(argv)
     if args.cmd in (None, "gui"):
         from .ui.main_window import run_gui
@@ -243,8 +295,10 @@ def main(argv=None) -> int:
     if args.cmd == "popup":
         from .ui.popup import run_popup
         return run_popup()
-    return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup-gmail": cmd_setup_gmail,
-            "setup-images": cmd_setup_images, "setup-video": cmd_setup_video}[args.cmd](args)
+    if args.cmd in ("setup-gmail", "setup-images", "setup-video"):
+        return cmd_setup(args)
+    return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup": cmd_setup,
+            "plugins": cmd_plugins, "model": cmd_model}[args.cmd](args)
 
 
 if __name__ == "__main__":

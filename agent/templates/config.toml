@@ -1,5 +1,6 @@
 # Local Agent configuration. Edit freely; restart the agent to apply.
-# Location: ~/.config/local-agent/config.toml
+# Location: Linux ~/.config/local-agent/config.toml · Windows %APPDATA%\local-agent\config.toml
+# Open it from the app's ☰ menu, or print its path with: local-agent doctor
 
 [agent]
 name = "Atlas"            # what the agent calls itself
@@ -54,7 +55,7 @@ timeout = 1800            # seconds
 # Built-in plugins to disable, e.g. ["desktop", "gmail"]
 disabled = []
 # Extra folder of your own plugins (*.py) — see README "Writing a plugin"
-user_dir = "~/.config/local-agent/plugins"
+user_dir = ""             # empty = the "plugins" folder next to this file
 
 [escalation]
 # Collaborate with Claude through your own Claude Code login (`claude` CLI). Off by default.
@@ -70,15 +71,15 @@ address = ""   # you@gmail.com. App password is stored in your system keyring (s
 
 [voice]
 stt_model = "base.en"      # faster-whisper model: tiny.en / base.en / small.en (CPU, int8)
-tts = "piper"              # "piper", "espeak", or "off"
-piper_voice = "~/.local/share/local-agent/voices/en_US-lessac-medium.onnx"
+tts = "piper"              # "piper" (natural), "sapi" (Windows built-in), "espeak" (Linux), or "off"
+piper_voice = ""          # empty = the voice downloaded by: local-agent setup voice
 speak_replies = false      # read every reply aloud
 
 [browser]
 # "auto": use your installed Google Chrome if found, else Playwright's Chromium. Or "chrome" / "chromium".
 channel = "auto"
 headless = false          # false = you can watch the browser window
-# The agent's browser has its own profile (logins stay saved) in ~/.local/share/local-agent/browser-profile
+# The agent's browser has its own profile (logins stay saved) in the app's data folder, "browser-profile"
 
 [desktop]
 screenshot_max_width = 1280   # screenshots are downscaled before going to the vision model

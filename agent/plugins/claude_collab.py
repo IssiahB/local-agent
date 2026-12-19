@@ -9,16 +9,17 @@ import shutil
 import subprocess
 
 from . import tool
+from ..system import describe
 
 GUIDE = (
     "Ask Claude for hard problems (complex code, debugging, deep reasoning, careful writing) or after two "
     "failed attempts. Send a complete, self-contained request. Then carry out Claude's advice with your own tools."
 )
 UNAVAILABLE = ("Ask-Claude is switched OFF. If a task is clearly beyond you, tell the owner and suggest "
-               "ticking 'Ask Claude when needed' in the app.")
+               "turning on 'Ask Claude' in the app (it needs the Claude Code CLI: `local-agent setup claude`).")
 
 ROLE = (
-    "You are advising a small local AI agent that runs on its owner's Linux Mint (X11, Cinnamon) laptop. "
+    "You are advising a small local AI agent that runs on its owner's computer ({system}). "
     "The agent has tools for shell, files, web, Gmail drafts, and mouse/keyboard control, and will carry out "
     "your advice itself. You may read files and search the web, but do not modify anything. "
     "Reply with a clear, concrete answer or a numbered step-by-step plan, including exact commands or code "
@@ -44,7 +45,7 @@ def _available(ctx) -> bool:
 def ask_claude(ctx, request: str, working_dir: str = "~", continue_conversation: bool = False) -> str:
     conf = ctx.config
     cmd = [conf.get("escalation.command", "claude"), "-p", request, "--output-format", "json",
-           "--append-system-prompt", ROLE,
+           "--append-system-prompt", ROLE.replace("{system}", describe()),
            "--allowedTools", ",".join(conf.get("escalation.allowed_tools", [])),
            "--disallowedTools", "Bash,Edit,Write,NotebookEdit"]
     prev = getattr(ctx.agent, "_claude_session", None)
@@ -54,7 +55,7 @@ def ask_claude(ctx, request: str, working_dir: str = "~", continue_conversation:
     ctx.think(f"Escalating to Claude: {request[:300]}")
     try:
         wd = os.path.expanduser(working_dir or "~")
-        p = subprocess.run(cmd, cwd=wd if os.path.isdir(wd) else os.path.expanduser("~"), capture_output=True, text=True,
+        p = subprocess.run(cmd, cwd=wd if os.path.isdir(wd) else os.path.expanduser("~"), capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=int(conf.get("escalation.timeout", 300)), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return "Claude did not answer in time."

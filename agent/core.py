@@ -9,9 +9,11 @@ import traceback
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
+from . import config as cfg
 from .config import Config, ensure_user_files
 from .llm import LLMError, Ollama, Reply
 from .memory import Memory, ThoughtLog, build_system_prompt
+from .models import sampling_for
 from .plugins import Registry, Tool
 
 log = logging.getLogger(__name__)
@@ -193,7 +195,8 @@ class Agent:
         self.llm = Ollama(self.config.get("llm.host"), self.config.get("llm.keep_alive", "15m"))
         self.memory = Memory()
         self.thoughts = ThoughtLog(reset=reset_thoughts)
-        self.registry = Registry().load(self.config.get("plugins.disabled", []), self.config.get("plugins.user_dir"))
+        self.registry = Registry().load(self.config.get("plugins.disabled", []),
+                                        self.config.get("plugins.user_dir") or cfg.PLUGINS_DIR)
         for name, err in self.registry.errors.items():
             self.thoughts.write("warning", f"plugin {name} failed to load: {err}")
         self.ctx = Context(self)
@@ -267,7 +270,7 @@ class Agent:
         max_steps = int(self.config.get("agent.max_steps", 15))
         try:
             for step in range(max_steps + 1):
-                tools = self.registry.visible(self.ctx)
+                tools = [] if self._chat_only() else self.registry.visible(self.ctx)
                 use_tools = offer_tools and step < max_steps
                 if offer_tools and not use_tools:
                     self.history.append({"role": "user", "content":
@@ -295,9 +298,17 @@ class Agent:
             return f"Error: {e}"
 
     # ---- internals --------------------------------------------------------
+    def _chat_only(self) -> bool:
+        return self.config.get("llm.model") in self.llm.no_tools
+
     def _messages(self) -> list[dict]:
-        tools = self.registry.visible(self.ctx)
+        tools = [] if self._chat_only() else self.registry.visible(self.ctx)
         system = build_system_prompt(self.config, self.memory, self.registry, self.ctx)
+        if self._chat_only():
+            system += (f"\n## IMPORTANT: chat only\nThe current model ({self.config.get('llm.model')}) can't call tools, "
+                       "so none of your plugins work right now. Answer from your own knowledge. If the owner needs "
+                       "an action, tell them to switch to a model that supports tools (the model menu in the app, or "
+                       "`local-agent model use qwen3:8b`).\n")
         reserve = 1500 * 3  # room for the reply
         budget = (int(self.config.get("llm.num_ctx", 12288)) * 3  # ~3 chars/token, conservative
                   - len(system) - len(json.dumps([t.schema() for t in tools])) - reserve)
@@ -325,11 +336,11 @@ class Agent:
         return [{"role": "system", "content": system}] + msgs
 
     def _sampling(self) -> dict:
-        """Qwen3's recommended settings: thinking T=0.6/top_p=0.95, non-thinking T=0.7/top_p=0.8, top_k=20.
-        Greedy or high-temperature sampling makes its reasoning loop ("Wait, …") and repeat itself."""
+        """Per-model-family sampling (see models.sampling_for), plus the context size and any temperature
+        set in config.toml."""
         think = bool(self.config.get("agent.think"))
-        opts = {"num_ctx": int(self.config.get("llm.num_ctx", 12288)), "top_k": 20, "min_p": 0,
-                "temperature": 0.6 if think else 0.7, "top_p": 0.95 if think else 0.8}
+        opts = {"num_ctx": int(self.config.get("llm.num_ctx", 12288)),
+                **sampling_for(str(self.config.get("llm.model", "")), think)}
         t = self.config.get("llm.temperature", "auto")
         if t not in (None, "", "auto"):
             opts["temperature"] = float(t)

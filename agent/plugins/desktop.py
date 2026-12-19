@@ -1,4 +1,8 @@
-"""See the screen (local vision model) and control mouse/keyboard (xdotool, X11)."""
+"""See the screen (local vision model) and control the mouse and keyboard.
+
+Backends: Linux X11 uses xdotool/wmctrl/xclip; Windows uses pyautogui/pygetwindow/pyperclip.
+(Linux Wayland sessions block this kind of control: log in with an X11/"Xorg" session to use it.)
+"""
 import base64
 import io
 import re
@@ -6,6 +10,7 @@ import shutil
 import subprocess
 
 from . import tool
+from ..system import IS_WINDOWS, has_display, is_wayland
 
 
 GUIDE = (
@@ -13,11 +18,18 @@ GUIDE = (
     "route (operating a GUI app). Pattern: look_at_screen → focus_window/press_keys (keyboard shortcuts "
     "first) → click_on only if needed → look_at_screen again to check it worked."
 )
-UNAVAILABLE = "Screen control needs an X11 desktop session and xdotool (run install.sh)."
+UNAVAILABLE = ("Screen control isn't set up. The owner can turn it on with: `local-agent setup desktop`"
+               + ("" if IS_WINDOWS else " (on Linux it needs an X11 session; Wayland blocks it)") + ".")
 
-def _has_display(ctx) -> bool:
-    import os
-    return bool(os.environ.get("DISPLAY")) and shutil.which("xdotool") is not None
+
+def _has_display(ctx=None) -> bool:
+    if IS_WINDOWS:
+        try:
+            import pyautogui  # noqa: F401
+            return True
+        except Exception:
+            return False
+    return has_display() and not is_wayland() and shutil.which("xdotool") is not None
 
 
 def _xdo(*args) -> str:
@@ -25,6 +37,141 @@ def _xdo(*args) -> str:
     if p.returncode != 0:
         raise RuntimeError(p.stderr.strip() or f"xdotool {args[0]} failed")
     return p.stdout.strip()
+
+
+# xdotool key names (what normalize_keys produces) -> pyautogui names
+_PYAUTOGUI_KEYS = {
+    "Return": "enter", "Escape": "esc", "BackSpace": "backspace", "Delete": "delete", "Insert": "insert",
+    "Home": "home", "End": "end", "Page_Up": "pageup", "Page_Down": "pagedown", "Up": "up", "Down": "down",
+    "Left": "left", "Right": "right", "Caps_Lock": "capslock", "Print": "printscreen", "Menu": "apps",
+    "super": "win", "plus": "+", "minus": "-", "comma": ",", "period": ".", "slash": "/", "Tab": "tab",
+    "space": "space", "ctrl": "ctrl", "alt": "alt", "shift": "shift",
+}
+
+
+def _virtual_screen():
+    """(left, top, width, height) of all monitors together."""
+    import mss
+    with mss.mss() as s:
+        m = s.monitors[0]
+    return m["left"], m["top"], m["width"], m["height"]
+
+
+class _X11:
+    def click(self, x, y, double, button):
+        _xdo("mousemove", "--sync", int(x), int(y))
+        _xdo("click", *(["--repeat", 2] if double else []), {"left": 1, "middle": 2, "right": 3}.get(button, 1))
+
+    def type(self, text):
+        _xdo("type", "--delay", 8, "--clearmodifiers", "--", text)
+
+    def keys(self, seq):
+        _xdo("key", "--clearmodifiers", *seq)
+
+    def scroll(self, direction, amount, x, y):
+        if x is not None and y is not None:
+            _xdo("mousemove", "--sync", x, y)
+        _xdo("click", "--repeat", max(1, int(amount)), 4 if direction == "up" else 5)
+
+    def windows(self):
+        wins = []
+        if shutil.which("wmctrl"):
+            for line in subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True).stdout.splitlines():
+                parts = line.split(None, 4)
+                if len(parts) >= 4:
+                    wins.append({"id": parts[0], "cls": parts[2], "title": parts[4] if len(parts) > 4 else ""})
+        else:
+            for wid in _xdo("search", "--onlyvisible", "--name", ".").split()[:60]:
+                try:
+                    wins.append({"id": wid, "cls": "", "title": _xdo("getwindowname", wid)})
+                except RuntimeError:
+                    pass
+        return [w for w in wins if w["title"] and w["cls"] not in ("desktop_window.Nemo-desktop",)]
+
+    def active(self):
+        return _xdo("getactivewindow", "getwindowname")
+
+    def activate(self, win):
+        if shutil.which("wmctrl"):
+            subprocess.run(["wmctrl", "-ia", win["id"]], check=False)
+        else:
+            _xdo("windowactivate", "--sync", win["id"])
+
+    def clip_get(self):
+        return subprocess.run(["xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True).stdout
+
+    def clip_set(self, text):
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, check=True)
+
+
+class _Windows:
+    def __init__(self):
+        import pyautogui
+        pyautogui.FAILSAFE = False   # the agent may legitimately use screen corners
+        pyautogui.PAUSE = 0.05
+        self.g = pyautogui
+
+    def click(self, x, y, double, button):
+        self.g.click(int(x), int(y), clicks=2 if double else 1, interval=0.08, button=button)
+
+    def type(self, text):
+        if text.isascii():
+            self.g.write(text, interval=0.008)
+        else:  # pyautogui can't type accents/emoji: paste them instead
+            old = self.clip_get()
+            self.clip_set(text)
+            self.g.hotkey("ctrl", "v")
+            self.clip_set(old)
+
+    def keys(self, seq):
+        for combo in seq:
+            names = [_PYAUTOGUI_KEYS.get(k, k.lower()) for k in combo.split("+") if k]
+            self.g.hotkey(*names)
+
+    def scroll(self, direction, amount, x, y):
+        clicks = max(1, int(amount)) * 120 * (1 if direction == "up" else -1)  # 120 = one wheel notch
+        if x is not None and y is not None:
+            self.g.scroll(clicks, x=int(x), y=int(y))
+        else:
+            self.g.scroll(clicks)
+
+    def windows(self):
+        import pygetwindow
+        return [{"id": w, "cls": "", "title": w.title} for w in pygetwindow.getAllWindows()
+                if w.title and w.title not in ("Program Manager",) and w.visible]
+
+    def active(self):
+        import pygetwindow
+        w = pygetwindow.getActiveWindow()
+        return w.title if w else "?"
+
+    def activate(self, win):
+        w = win["id"]
+        try:
+            if w.isMinimized:
+                w.restore()
+            w.activate()
+        except Exception:  # Windows sometimes refuses focus changes; minimizing/restoring forces it
+            w.minimize()
+            w.restore()
+
+    def clip_get(self):
+        import pyperclip
+        return pyperclip.paste()
+
+    def clip_set(self, text):
+        import pyperclip
+        pyperclip.copy(text)
+
+
+_BACKEND = None
+
+
+def backend():
+    global _BACKEND
+    if _BACKEND is None:
+        _BACKEND = _Windows() if IS_WINDOWS else _X11()
+    return _BACKEND
 
 
 def screenshot(max_width: int = 1280):
@@ -113,12 +260,10 @@ def click_on(ctx, target: str, double: bool = False, button: str = "left") -> st
     permission="ask", available=_has_display,
 )
 def click(ctx, x: int, y: int, double: bool = False, button: str = "left") -> str:
-    b = {"left": 1, "middle": 2, "right": 3}.get(button, 1)
-    w, h = (int(v) for v in _xdo("getdisplaygeometry").split())
-    if not (0 <= int(x) < w and 0 <= int(y) < h):
+    left, top, w, h = _virtual_screen()
+    if not (left <= int(x) < left + w and top <= int(y) < top + h):
         return f"({x}, {y}) is off-screen (screen is {w}x{h}). Use click_on with a description instead of guessing coordinates."
-    _xdo("mousemove", "--sync", int(x), int(y))
-    _xdo("click", *(["--repeat", 2] if double else []), b)
+    backend().click(x, y, double, button if button in ("left", "middle", "right") else "left")
     return f"{'Double-c' if double else 'C'}licked {button} at ({x}, {y})."
 
 
@@ -128,7 +273,7 @@ def click(ctx, x: int, y: int, double: bool = False, button: str = "left") -> st
     permission="ask", available=_has_display,
 )
 def type_text(ctx, text: str) -> str:
-    _xdo("type", "--delay", 8, "--clearmodifiers", "--", text)
+    backend().type(text)
     return f"Typed {len(text)} characters."
 
 
@@ -147,7 +292,8 @@ _KEY_NAMES = {
 
 
 def normalize_keys(keys: str) -> list[str]:
-    """'Ctrl+L', 'ctrl + shift + t', 'Enter', 'Ctrl-C then Enter', 'alt+F4' -> xdotool key names."""
+    """'Ctrl+L', 'ctrl + shift + t', 'Enter', 'Ctrl-C then Enter', 'alt+F4' -> key names (xdotool style;
+    the Windows backend maps them to pyautogui names)."""
     keys = re.sub(r"(?i)\b(page|arrow|caps|print|back)\s+(up|down|left|right|lock|screen|space)\b", r"\1\2", keys.strip())
     keys = re.sub(r"\s*(\+)\s*", "+", keys)
     keys = re.sub(r"(?i)\b(ctrl|control|alt|shift|super|win|cmd|meta)-(?=\S)", r"\1+", keys)
@@ -181,7 +327,7 @@ def press_keys(ctx, keys: str) -> str:
     seq = normalize_keys(keys)
     if not seq:
         return "No keys given."
-    _xdo("key", "--clearmodifiers", *seq)
+    backend().keys(seq)
     return f"Pressed {' '.join(seq)}."
 
 
@@ -192,27 +338,13 @@ def press_keys(ctx, keys: str) -> str:
     permission="ask", available=_has_display,
 )
 def scroll(ctx, direction: str = "down", amount: int = 5, x: int | None = None, y: int | None = None) -> str:
-    if x is not None and y is not None:
-        _xdo("mousemove", "--sync", x, y)
-    _xdo("click", "--repeat", max(1, int(amount)), 4 if direction == "up" else 5)
+    backend().scroll(direction, amount, x, y)
     return f"Scrolled {direction} {amount}."
 
 
 def _windows() -> list[dict]:
-    """[{id, cls, title}] via wmctrl -lx (fallback: xdotool)."""
-    wins = []
-    if shutil.which("wmctrl"):
-        for line in subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True).stdout.splitlines():
-            parts = line.split(None, 4)
-            if len(parts) >= 4:
-                wins.append({"id": parts[0], "cls": parts[2], "title": parts[4] if len(parts) > 4 else ""})
-    else:
-        for wid in _xdo("search", "--onlyvisible", "--name", ".").split()[:60]:
-            try:
-                wins.append({"id": wid, "cls": "", "title": _xdo("getwindowname", wid)})
-            except RuntimeError:
-                pass
-    return [w for w in wins if w["title"] and w["cls"] not in ("desktop_window.Nemo-desktop",)]
+    """[{id, cls, title}] of open windows."""
+    return backend().windows()
 
 
 @tool(
@@ -221,10 +353,10 @@ def _windows() -> list[dict]:
 )
 def list_windows(ctx) -> str:
     try:
-        active = _xdo("getactivewindow", "getwindowname")
-    except RuntimeError:
+        active = backend().active()
+    except Exception:
         active = "?"
-    rows = [f"- {w['title']}  [{w['cls'].split('.')[-1]}]" for w in _windows()]
+    rows = [f"- {w['title']}" + (f"  [{w['cls'].split('.')[-1]}]" if w["cls"] else "") for w in _windows()]
     return f"Focused: {active}\nOpen windows:\n" + ("\n".join(rows) or "(none)")
 
 
@@ -244,10 +376,7 @@ def focus_window(ctx, title: str) -> str:
         match = next((w for w in wins if close and w["title"] == close[0]), None)
     if not match:
         return f"No window matching '{title}'. Open windows: " + "; ".join(w["title"][:50] for w in wins[:15])
-    if shutil.which("wmctrl"):
-        subprocess.run(["wmctrl", "-ia", match["id"]], check=False)
-    else:
-        _xdo("windowactivate", "--sync", match["id"])
+    backend().activate(match)
     return f"Focused '{match['title']}'."
 
 
@@ -255,10 +384,10 @@ def focus_window(ctx, title: str) -> str:
     description="Read or set the clipboard text.",
     params={"set_text": {"type": "string", "description": "omit to read the clipboard"}},
     permission=lambda a: ("ask", "") if a.get("set_text") else ("auto", ""),
-    available=lambda ctx: shutil.which("xclip") is not None,
+    available=lambda ctx: _has_display() if IS_WINDOWS else shutil.which("xclip") is not None,
 )
 def clipboard(ctx, set_text: str | None = None) -> str:
     if set_text is None:
-        return subprocess.run(["xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True).stdout
-    subprocess.run(["xclip", "-selection", "clipboard"], input=set_text, text=True, check=True)
+        return backend().clip_get() or "(the clipboard is empty)"
+    backend().clip_set(set_text)
     return "Clipboard set."

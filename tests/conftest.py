@@ -10,6 +10,9 @@ class FakeOllama:
 
     def __init__(self):
         self.replies, self.requests, self.gets, self.other_posts = [], [], [], []
+        self.models = ["qwen3:8b", "qwen3-vl:8b"]        # what /api/tags lists; /api/pull adds to it
+        self.caps = {"qwen3-vl:8b": ["completion", "vision"]}  # /api/show capabilities (default: completion+tools)
+        self.no_tools: set[str] = set()                  # models that reject tool calls, like real chat-only models
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -18,13 +21,31 @@ class FakeOllama:
 
             def do_GET(self):
                 fake.gets.append(self.path)
-                body = json.dumps({"models": [{"name": "qwen3:8b"}, {"name": "qwen3-vl:8b"}]}).encode()
+                body = json.dumps({"models": [{"name": m, "size": 5_000_000_000} for m in fake.models]}).encode()
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(body)
 
             def do_POST(self):
                 req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/pull":
+                    fake.other_posts.append((self.path, req))
+                    self.send_response(200)
+                    self.end_headers()
+                    if req["model"].startswith("nonexistent"):
+                        self.wfile.write(b'{"error":"pull model manifest: file does not exist"}\n')
+                        return
+                    for c in ({"status": "pulling manifest"}, {"status": "downloading", "total": 100, "completed": 50},
+                              {"status": "downloading", "total": 100, "completed": 100}, {"status": "success"}):
+                        self.wfile.write((json.dumps(c) + "\n").encode())
+                    fake.models.append(req["model"])
+                    return
+                if self.path == "/api/show":
+                    body = json.dumps({"capabilities": fake.caps.get(req["model"], ["completion", "tools"])}).encode()
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if self.path != "/api/chat":  # e.g. unloading a model: not a chat turn
                     fake.other_posts.append((self.path, req))
                     self.send_response(200)
@@ -32,6 +53,11 @@ class FakeOllama:
                     self.wfile.write(b"{}")
                     return
                 fake.requests.append(req)
+                if req.get("tools") and req["model"] in fake.no_tools:
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"error": f"{req['model']} does not support tools"}).encode())
+                    return
                 r = fake.replies.pop(0) if fake.replies else {"content": "ok"}
                 self.send_response(200)
                 self.end_headers()
@@ -68,6 +94,7 @@ def isolated_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "INTRO_FILE", tmp_path / "data" / "INTRODUCTION.md")
     monkeypatch.setattr(cfg, "MEMORY_FILE", tmp_path / "data" / "memory.md")
     monkeypatch.setattr(cfg, "THOUGHTS_FILE", tmp_path / "data" / "thoughts.log")
+    monkeypatch.setattr(cfg, "PLUGINS_DIR", tmp_path / "cfg" / "plugins")
     return tmp_path
 
 

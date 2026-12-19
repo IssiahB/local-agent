@@ -7,6 +7,8 @@ from typing import Callable
 
 import httpx
 
+from .system import ollama_help
+
 
 class LLMError(RuntimeError):
     pass
@@ -27,6 +29,7 @@ class Reply:
 
 class Ollama:
     def __init__(self, host: str = "http://127.0.0.1:11434", keep_alive: str = "15m", timeout: float = 600):
+        self.no_tools: set[str] = set()  # models that turned out not to support tool calling
         self.host = host.rstrip("/")
         self.keep_alive = keep_alive
         self.client = httpx.Client(timeout=httpx.Timeout(timeout, connect=5))
@@ -37,7 +40,7 @@ class Ollama:
             r = self.client.get(f"{self.host}/api/tags")
             r.raise_for_status()
         except httpx.HTTPError as e:
-            raise LLMError(f"Can't reach Ollama at {self.host} ({e}). Is it running? Try: systemctl status ollama") from e
+            raise LLMError(f"Can't reach Ollama at {self.host} ({e}). Is it running? {ollama_help()}") from e
         return [m["name"] for m in r.json().get("models", [])]
 
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None, *, think: bool = False,
@@ -69,6 +72,11 @@ class Ollama:
                 if r.status_code != 200:
                     r.read()
                     err = r.text
+                    if tools and "does not support tools" in err:
+                        # Chat-only model: answer without plugins rather than failing.
+                        self.no_tools.add(model)
+                        return self.chat(model, messages, None, think=think, options=options, on_token=on_token,
+                                         on_thinking=on_thinking, should_stop=should_stop)
                     if think and "does not support thinking" in err:
                         return self.chat(model, messages, tools, think=False, options=options, on_token=on_token,
                                          on_thinking=on_thinking, should_stop=should_stop)
@@ -101,7 +109,7 @@ class Ollama:
                         break
         except httpx.HTTPError as e:
             err = LLMError(f"Lost connection to Ollama: {e or type(e).__name__}. If this keeps happening, the GPU may be "
-                           f"out of memory: try a smaller num_ctx in settings, and check `journalctl -u ollama -n 50`.")
+                           f"out of memory: try a smaller num_ctx in settings, or a smaller model (local-agent model).")
             err.retryable = not reply.content and not reply.thinking and not reply.tool_calls
             raise err from e
         return reply

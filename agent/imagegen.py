@@ -103,11 +103,11 @@ def main(argv=None) -> int:
         say("SAVED", generate(a.prompt, a.out, a.model, a.size, a.base, a.steps, a.guidance, a.seed, a.avoid))
         return 0
     except ImportError as e:
-        say("ERROR", f"image generation isn't installed ({e.name}). Run: local-agent setup-images")
+        say("ERROR", f"image generation isn't installed ({e.name}). Run: local-agent setup images")
     except (OSError, EnvironmentError) as e:
         msg = str(e)
         if "local_files_only" in msg or "cannot find" in msg.lower() or "does not appear to have" in msg or "offline" in msg.lower():
-            say("ERROR", "the image model isn't downloaded yet. Run: local-agent setup-images")
+            say("ERROR", "the image model isn't downloaded yet. Run: local-agent setup images")
         else:
             say("ERROR", msg.splitlines()[0][:300] if msg else type(e).__name__)
     except Exception as e:

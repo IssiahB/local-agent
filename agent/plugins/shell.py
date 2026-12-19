@@ -9,12 +9,18 @@ import subprocess
 from pathlib import Path
 
 from . import tool
+from ..system import IS_WINDOWS, detached, no_window, notify as _notify, open_path, shell_argv, shell_name
 
+SHELL = shell_name()
 GUIDE = (
-    "run_shell is the most powerful and reliable tool: system info (df, free, ps, ip), installed programs, "
-    "git, scripts, file moves/renames in bulk. Commands must be non-interactive. To start a program use "
-    "launch_app with its menu name (e.g. 'Firefox', 'Files', 'Text Editor'); list_apps shows what's installed. "
-    "open_with_default opens a website, file or folder for the owner to see; notify pops up a notification."
+    f"run_shell runs {SHELL} commands and is the most powerful and reliable tool: system info "
+    + ("(Get-PSDrive, Get-Process, Get-ComputerInfo, ipconfig), " if IS_WINDOWS else "(df, free, ps, ip), ")
+    + "installed programs, git, scripts, file moves/renames in bulk. Commands must be non-interactive. To start a "
+    "program use launch_app with its "
+    + ("Start-menu name (e.g. 'Microsoft Edge', 'File Explorer', 'Notepad')" if IS_WINDOWS else
+       "menu name (e.g. 'Firefox', 'Files', 'Text Editor')")
+    + "; list_apps shows what's installed. open_with_default opens a website, file or folder for the owner to "
+    "see; notify pops up a notification."
 )
 
 _DANGEROUS = [
@@ -24,6 +30,13 @@ _DANGEROUS = [
     (r"\b(shutdown|reboot|poweroff|systemctl\s+(stop|disable|mask))\b", "Stops the system or services."),
     (r"curl[^|]*\|\s*(ba|z)?sh|wget[^|]*\|\s*(ba|z)?sh", "Downloads and runs a script from the internet."),
     (r">\s*/(etc|boot|usr)/", "Writes into system directories."),
+    # Windows / PowerShell
+    (r"(?i)\b(Start-Process\b[^|;]*-Verb\s+RunAs|runas)\b", "Runs with administrator rights."),
+    (r"(?i)\b(Remove-Item|rm|del|erase|rd|rmdir)\b[^|;]*\s(-Recurse|-Force|/s|/q)\b", "Recursively/forcibly deletes files."),
+    (r"(?i)\b(Format-Volume|Clear-Disk|Initialize-Disk|diskpart|format\s+[a-z]:)", "Can destroy disk data."),
+    (r"(?i)\b(Stop-Computer|Restart-Computer|shutdown(\.exe)?\s+/[srp])\b", "Shuts down or restarts the computer."),
+    (r"(?i)\b(reg\s+delete|Remove-ItemProperty|Set-ExecutionPolicy|bcdedit)\b", "Changes system settings."),
+    (r"(?i)\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|]*\|\s*(iex|Invoke-Expression)", "Downloads and runs a script from the internet."),
 ]
 
 
@@ -36,11 +49,11 @@ def _risk(args):
 
 
 @tool(
-    description="Run a bash command on the owner's computer and return its output (stdout+stderr, exit code). "
+    description=f"Run a {SHELL} command on the owner's computer and return its output (stdout+stderr, exit code). "
                 "Use for anything a terminal can do: inspecting the system, "
                 "running programs, git, etc. Ask the owner before installing software. Non-interactive only (no prompts, no editors).",
     params={
-        "command": {"type": "string", "description": "The bash command to run."},
+        "command": {"type": "string", "description": f"The {SHELL} command to run."},
         "cwd": {"type": "string", "description": "Working directory (default: home)."},
         "timeout": {"type": "integer", "description": "Seconds before the command is killed (default 120)."},
     },
@@ -54,8 +67,9 @@ def run_shell(ctx, command: str, cwd: str = "~", timeout: int = 120) -> str:
     if not os.path.isdir(cwd):
         note, cwd = f"(Folder {cwd} doesn't exist, so the command ran in the home folder.)\n", os.path.expanduser("~")
     try:
-        p = subprocess.run(["bash", "-lc", command], cwd=cwd, capture_output=True, text=True,
-                           timeout=max(1, min(int(timeout), 1800)), stdin=subprocess.DEVNULL)
+        p = subprocess.run(shell_argv(command), cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=max(1, min(int(timeout), 1800)), stdin=subprocess.DEVNULL,
+                           **no_window())
     except subprocess.TimeoutExpired as e:
         out = (e.stdout or "") + (e.stderr or "") if isinstance(e.stdout, str) else ""
         return f"Timed out after {timeout}s.\n{out}"
@@ -68,8 +82,29 @@ _APP_DIRS = ["/usr/share/applications", "/usr/local/share/applications", "~/.loc
              "/var/lib/snapd/desktop/applications"]
 
 
+def _windows_apps() -> dict[str, dict]:
+    """Start-menu shortcuts: {name: {"exec": <path to .lnk>, ...}}."""
+    apps = {}
+    roots = [os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs"),
+             os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), r"Microsoft\Windows\Start Menu\Programs")]
+    for root in roots:
+        for f in sorted(Path(root).rglob("*.lnk")) if os.path.isdir(root) else []:
+            name = f.stem
+            if re.search(r"(?i)\b(uninstall|readme|help|license|release notes|website)\b", name):
+                continue
+            apps.setdefault(name, {"exec": str(f), "id": name.lower(), "generic": f.parent.name
+                                   if f.parent.name.lower() != "programs" else "", "keywords": ""})
+    for name, exe, generic in (("File Explorer", "explorer.exe", "Files"), ("Notepad", "notepad.exe", "Text Editor"),
+                               ("Command Prompt", "cmd.exe", "Terminal"), ("PowerShell", "powershell.exe", "Terminal"),
+                               ("Settings", "ms-settings:", "Settings"), ("Calculator", "calc.exe", "Calculator")):
+        apps.setdefault(name, {"exec": exe, "id": name.lower(), "generic": generic, "keywords": ""})
+    return apps
+
+
 def installed_apps() -> dict[str, dict]:
-    """Menu apps from .desktop files: {name: {"exec": ..., "id": ..., "generic": ...}}."""
+    """Menu apps from .desktop files (Linux) or Start-menu shortcuts (Windows): {name: {"exec": ..., ...}}."""
+    if IS_WINDOWS:
+        return _windows_apps()
     apps = {}
     for d in _APP_DIRS:
         for f in sorted(Path(os.path.expanduser(d)).glob("*.desktop")):
@@ -114,6 +149,8 @@ def _exec_line(desktop_exec: str) -> str:
 )
 def launch_app(ctx, app: str, open_target: str = "") -> str:
     target = os.path.expanduser(open_target) if open_target else ""
+    if IS_WINDOWS:
+        return _launch_windows(app, target)
     first = shlex.split(app)[0] if app.strip() else ""
     if first and shutil.which(first):
         cmd = app + (f" {shlex.quote(target)}" if target else "")
@@ -126,9 +163,26 @@ def launch_app(ctx, app: str, open_target: str = "") -> str:
                     + " Use list_apps to see installed apps.")
         cmd = _exec_line(apps[name]["exec"]) + (f" {shlex.quote(target)}" if target else "")
         label = name
-    subprocess.Popen(["bash", "-lc", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True, cwd=os.path.expanduser("~"))
+    subprocess.Popen(shell_argv(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, cwd=os.path.expanduser("~"), **detached())
     return f"Started {label}" + (f" with {target}" if target else "") + "."
+
+
+def _ps(s: str) -> str:
+    return "'" + s.replace("'", "''") + "'"
+
+
+def _launch_windows(app: str, target: str) -> str:
+    apps = installed_apps()
+    name, close = _match_app(app, apps)
+    exe = apps[name]["exec"] if name else (shutil.which(app.strip().split()[0]) if app.strip() else None)
+    if not exe:
+        return (f"No installed app called '{app}'." + (f" Closest: {', '.join(close)}." if close else "")
+                + " Use list_apps to see installed apps.")
+    cmd = f"Start-Process -FilePath {_ps(exe)}" + (f" -ArgumentList {_ps(chr(34) + target + chr(34))}" if target else "")
+    subprocess.Popen(shell_argv(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     **no_window())
+    return f"Started {name or app}" + (f" with {target}" if target else "") + "."
 
 
 @tool(
@@ -172,7 +226,7 @@ def open_with_default(ctx, target: str) -> str:
         if not p.exists():
             return not_found(p)
         url = str(p)
-    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    open_path(url)
     return f"Opened {url}"
 
 
@@ -182,5 +236,6 @@ def open_with_default(ctx, target: str) -> str:
     permission="auto",
 )
 def notify(ctx, title: str, message: str = "") -> str:
-    subprocess.run(["notify-send", "-a", ctx.config.get("agent.name", "Agent"), title, message], check=False)
+    if not _notify(title, message, ctx.config.get("agent.name", "Agent")):
+        return "Couldn't show a notification (no notification tool on this system). Tell the owner in the chat instead."
     return "Notification shown."

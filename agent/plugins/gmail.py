@@ -1,7 +1,7 @@
 """Gmail: search, read and create drafts over IMAP. This plugin cannot send email.
 
 Setup: enable 2-Step Verification on your Google account, create an App Password
-(https://myaccount.google.com/apppasswords), then run:  local-agent setup-gmail
+(https://myaccount.google.com/apppasswords), then run:  local-agent setup gmail
 """
 import datetime as dt
 import email
@@ -23,7 +23,7 @@ GUIDE = (
     "a short preview of each email, which is usually enough to summarise. Use gmail_read(email_id) only when you "
     "need the full text. To reply: gmail_draft with reply_to_id. You can never send mail; the owner sends drafts."
 )
-UNAVAILABLE = ("Gmail is not connected. Tell the owner to run `local-agent setup-gmail` in a terminal "
+UNAVAILABLE = ("Gmail is not connected. Tell the owner to run `local-agent setup gmail` in a terminal "
                "(the app picks it up automatically). Do not look for email on the disk.")
 
 KEYRING_SERVICE = "local-agent-gmail"

@@ -16,9 +16,12 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainW
                                QPushButton, QSplitter, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
 
 from .. import config as cfg
+from ..config import save_setting  # noqa: F401 (re-exported for older code)
 from ..core import Agent
+from ..system import notify, open_path
 from ..llm import LLMError
 from .common import AutoWorker, Bridge, Worker, clean
+from .dialogs import ModelDialog, PluginsDialog
 from .theme import palette, render_transcript, stylesheet, welcome_html
 
 SUGGESTIONS = [
@@ -31,22 +34,6 @@ SUGGESTIONS = [
 
 def app_icon() -> QIcon:
     return QIcon(str(resources.files("agent.ui").joinpath("icon.svg")))
-
-
-def save_setting(section: str, key: str, value: str) -> None:
-    """Write `key = "value"` under [section] in config.toml, adding the section if needed."""
-    path = cfg.CONFIG_FILE
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    line = f'{key} = "{value}"'
-    m = re.search(rf"(?ms)^\[{section}\]\s*\n(.*?)(?=^\[|\Z)", text)
-    if m and re.search(rf"(?m)^#?\s*{key}\s*=.*$", m.group(1)):
-        body = re.sub(rf"(?m)^#?\s*{key}\s*=.*$", line, m.group(1), count=1)
-        text = text[:m.start(1)] + body + text[m.end(1):]
-    elif m:
-        text = text[:m.start(1)] + line + "\n" + text[m.start(1):]
-    else:
-        text = text.rstrip() + f"\n\n[{section}]\n{line}\n"
-    path.write_text(text, encoding="utf-8")
 
 
 class InputBox(QPlainTextEdit):
@@ -125,7 +112,12 @@ class MainWindow(QMainWindow):
                                "Read replies aloud. The agent then writes in plain spoken sentences (no emojis or tables).")
         self.speak_cb.toggled.connect(lambda v: conf.set("voice.speak_replies", v))
         self.thoughts_btn = toggle("💭 Thoughts", bool(conf.get("ui.show_thoughts", True)), "Show the live thoughts panel")
-        for b in (self.think_cb, self.claude_cb, self.speak_cb, self.thoughts_btn):
+        self.model_btn = QPushButton(f"🤖 {conf.get('llm.model')} ▾", objectName="chip")
+        self.model_btn.setToolTip("The AI model the agent thinks with. Click to switch or download another.")
+        self.model_menu = QMenu(self.model_btn)
+        self.model_menu.aboutToShow.connect(self._fill_model_menu)
+        self.model_btn.setMenu(self.model_menu)
+        for b in (self.model_btn, self.think_cb, self.claude_cb, self.speak_cb, self.thoughts_btn):
             hl.addWidget(b)
         hl.addSpacing(10)
         self.auto_btn = QPushButton("▶ Run on its own", clicked=self.run_autonomous)
@@ -142,6 +134,8 @@ class MainWindow(QMainWindow):
                             ("Plugins folder", None)):
             menu.addAction(label, lambda p=path: self._open(p))
         menu.addSeparator()
+        menu.addAction("Plugins & features…", lambda: PluginsDialog(self).exec())
+        menu.addAction("Choose the AI model…", self._model_dialog)
         menu.addAction("Switch light / dark theme", self.switch_theme)
         menu_btn.setMenu(menu)
         quit_btn = QPushButton("Quit", clicked=self.quit_app, objectName="danger")
@@ -250,8 +244,8 @@ class MainWindow(QMainWindow):
                        f"or the panel icon; use Quit to shut it down.")
                 if self.tray:
                     self.tray.showMessage(self.name, msg, app_icon(), 6000)
-                elif shutil.which("notify-send"):
-                    subprocess.Popen(["notify-send", "-a", self.name, self.name, msg])
+                else:
+                    notify(self.name, msg, self.name)
         else:
             e.accept()
             self.quit_app()
@@ -272,11 +266,51 @@ class MainWindow(QMainWindow):
             models = self.agent.llm.ping()
             want = self.agent.config.get("llm.model")
             if not any(m == want or m.split(":")[0] == want for m in models):
-                self.status_text.emit(f"⚠ Model '{want}' not installed. Run: ollama pull {want}")
+                self.status_text.emit(f"⚠ Model '{want}' isn't downloaded. Pick one with the 🤖 button, or run: "
+                                      f"local-agent model use {want}")
             else:
                 self.status_text.emit(f"Ready · {want} · {len(self.agent.registry.plugins)} plugins")
         except LLMError as e:
             self.status_text.emit(f"⚠ {e}")
+
+    # ---------- models ----------
+    def _fill_model_menu(self):
+        from .. import models
+        self.model_menu.clear()
+        conf = self.agent.config
+        current = conf.get("llm.model")
+        try:
+            have = sorted(m["name"] for m in models.installed(conf.get("llm.host")))
+        except models.ModelError as e:
+            self.model_menu.addAction(f"⚠ {e}"[:90]).setEnabled(False)
+            have = []
+        vision = conf.get("llm.vision_model")
+        for name in have:
+            if name == vision and name != current:
+                continue  # the vision model is set separately
+            act = self.model_menu.addAction(name, lambda n=name: self.switch_model(n))
+            act.setCheckable(True)
+            act.setChecked(name in (current, f"{current}:latest"))
+        self.model_menu.addSeparator()
+        self.model_menu.addAction("Download another model…", self._model_dialog)
+
+    def _model_dialog(self):
+        conf = self.agent.config
+        d = ModelDialog(self, conf.get("llm.host"), conf.get("llm.model"), conf.get("llm.vision_model", ""))
+        d.chosen.connect(self.switch_model)
+        d.exec()
+
+    def switch_model(self, name: str):
+        """Plug-and-play: the next message uses the new model. Saved, so it sticks after a restart."""
+        from .. import models
+        if self.worker and self.worker.isRunning():
+            self.set_status("Finish or stop the current task before switching models.")
+            return
+        self.agent.config.set("llm.model", name)
+        models.use(name)
+        self.model_btn.setText(f"🤖 {name} ▾")
+        self.set_status(f"Switched to {name} · it loads on your next message", "ready")
+        self.agent.thoughts.write("session", f"model switched to {name}")
 
     # ---------- actions ----------
     def _toggle_claude(self, on: bool):
@@ -285,10 +319,10 @@ class MainWindow(QMainWindow):
             self.set_status("⚠ claude CLI not found: install Claude Code and log in (see README)")
 
     def _open(self, path):
-        target = str(path) if path else str(cfg.CONFIG_DIR / "plugins")
+        target = str(path) if path else str(cfg.PLUGINS_DIR)
         if not path:
-            (cfg.CONFIG_DIR / "plugins").mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["xdg-open", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cfg.PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
+        open_path(target)
 
     def _link(self, url: QUrl):
         if url.scheme() == "ask":

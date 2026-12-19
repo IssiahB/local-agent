@@ -12,6 +12,8 @@ import sys
 import threading
 from pathlib import Path
 
+from .system import IS_WINDOWS, no_window, venv_bin
+
 SAMPLE_RATE = 16000
 
 
@@ -69,6 +71,7 @@ def _speakable(text: str) -> str:
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)                 # [text](url) -> text
     text = re.sub(r"https?://\S+|www\.\S+", "a link", text)
     text = re.sub(r"(?<![\w/])~?/[\w.\-/]*[\w/]", " a file path ", text)    # /home/x/y.png, ~/Pictures
+    text = re.sub(r"\b[A-Za-z]:\\[^\s,;]*[\w\\]", " a file path ", text)       # C:\Users\x\y.png
     lines = []
     for line in text.splitlines():
         if re.fullmatch(r"\s*\|?[\s:\-|]+\|?\s*", line) and "-" in line:   # table separator row
@@ -99,32 +102,68 @@ def _is_emoji(ch: str) -> bool:
     return unicodedata.category(ch) == "So"
 
 
+def default_voice() -> Path:
+    from .config import DATA_DIR
+    return DATA_DIR / "voices" / "en_US-lessac-medium.onnx"
+
+
 class Speaker:
+    """Text-to-speech. Engines: "piper" (natural, local), "sapi" (Windows' built-in voice), "espeak" (Linux), "off".
+    Falls back to whatever is available if the chosen one isn't."""
+
     def __init__(self, engine: str = "piper", piper_voice: str = ""):
         self.engine = engine
-        self.voice = Path(piper_voice).expanduser() if piper_voice else None
+        self.voice = Path(piper_voice).expanduser() if piper_voice else default_voice()
         self._proc: subprocess.Popen | None = None
+        self._cancel = threading.Event()
 
     def stop(self) -> None:
+        self._cancel.set()
         if self._proc and self._proc.poll() is None:
             self._proc.kill()
+        try:
+            import sounddevice as sd
+            sd.stop()
+        except Exception:
+            pass
 
     def say(self, text: str) -> None:
         text = _speakable(text)
         if not text or self.engine == "off":
             return
         self.stop()
-        venv_piper = Path(sys.executable).parent / "piper"
-        piper = str(venv_piper) if venv_piper.exists() else shutil.which("piper")
-        if self.engine == "piper" and piper and self.voice and self.voice.exists() and shutil.which("aplay"):
-            rate = 22050
-            meta = Path(str(self.voice) + ".json")
-            if meta.exists():
-                rate = json.loads(meta.read_text()).get("audio", {}).get("sample_rate", rate)
-            cmd = (f"'{piper}' --model '{self.voice}' --output-raw 2>/dev/null | "
-                   f"aplay -q -r {rate} -f S16_LE -t raw -c 1 -")
-            self._proc = subprocess.Popen(["bash", "-c", cmd], stdin=subprocess.PIPE, text=True, start_new_session=True)
+        self._cancel = threading.Event()
+        piper = venv_bin("piper")
+        if self.engine == "piper" and piper and self.voice.exists():
+            threading.Thread(target=self._piper, args=(piper, text, self._cancel), daemon=True).start()
+        elif IS_WINDOWS:
+            script = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                      "$s.Rate = 1; $s.Speak([Console]::In.ReadToEnd())")
+            self._proc = subprocess.Popen(["powershell", "-NoProfile", "-Command", script], stdin=subprocess.PIPE,
+                                          text=True, encoding="utf-8", **no_window())
             self._proc.stdin.write(text)
             self._proc.stdin.close()
         elif shutil.which("espeak-ng"):
             self._proc = subprocess.Popen(["espeak-ng", "-s", "170", text], start_new_session=True)
+
+    def _piper(self, piper: str, text: str, cancel: threading.Event) -> None:
+        rate = 22050
+        meta = Path(str(self.voice) + ".json")
+        if meta.exists():
+            rate = json.loads(meta.read_text(encoding="utf-8")).get("audio", {}).get("sample_rate", rate)
+        p = subprocess.Popen([piper, "--model", str(self.voice), "--output-raw"], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **no_window())
+        self._proc = p
+        audio, _ = p.communicate(text.encode("utf-8"))
+        if cancel.is_set() or not audio:
+            return
+        try:
+            import numpy as np
+            import sounddevice as sd
+            sd.play(np.frombuffer(audio, dtype=np.int16), rate)
+            sd.wait()
+        except Exception:  # no sound library: Linux can still use aplay
+            if shutil.which("aplay") and not cancel.is_set():
+                self._proc = subprocess.Popen(["aplay", "-q", "-r", str(rate), "-f", "S16_LE", "-t", "raw", "-c", "1", "-"],
+                                              stdin=subprocess.PIPE)
+                self._proc.communicate(audio)

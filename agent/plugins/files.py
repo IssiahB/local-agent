@@ -18,8 +18,23 @@ GUIDE = (
 
 _SENSITIVE = (".ssh", ".gnupg", ".password-store", "keyrings", ".mozilla", ".config/google-chrome",
               ".aws", ".kube", ".netrc", ".env", "id_rsa", "id_ed25519", "secrets", "recovery code", "/secure",
-              "password", "private key", "/.local/share/local-agent/browser-profile")
+              "password", "private key", "local-agent/browser-profile", "/google/chrome/user data",
+              "/microsoft/edge/user data", "/mozilla/firefox", "/microsoft/credentials", "/microsoft/protect")
 _SKIP_DIRS = {"node_modules", "__pycache__", ".venv", "venv", ".git", "site-packages", ".cache", "snap"}
+
+
+def _pdf_text(p: Path) -> str | None:
+    """Text of a PDF: pdftotext if installed (best layout), else the pure-Python pypdf."""
+    if shutil.which("pdftotext"):
+        r = subprocess.run(["pdftotext", "-layout", str(p), "-"], capture_output=True, text=True, timeout=60)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout
+    try:
+        from pypdf import PdfReader
+        text = "\n".join((page.extract_text() or "") for page in PdfReader(str(p)).pages)
+        return text if text.strip() else None
+    except Exception:
+        return None
 
 
 def resolve(path: str | None) -> Path:
@@ -53,7 +68,7 @@ def not_found(p: Path) -> str:
 
 
 def _read_risk(args):
-    p = str(resolve(args.get("path"))).lower()
+    p = str(resolve(args.get("path"))).lower().replace("\\", "/")  # Windows paths too
     if any(s in p for s in _SENSITIVE):
         return "ask!", "⚠ This path may contain passwords or keys."
     return "auto", ""
@@ -78,15 +93,16 @@ def read_file(ctx, path: str, start_line: int = 1, max_lines: int = 300) -> str:
     if p.is_dir():
         return "(That's a folder, so here is its listing.)\n" + list_dir(ctx, str(p))
     if p.suffix.lower() == ".pdf":
-        if not shutil.which("pdftotext"):
-            return "Can't read PDFs: install poppler-utils (sudo apt install poppler-utils)."
-        text = subprocess.run(["pdftotext", "-layout", str(p), "-"], capture_output=True, text=True, timeout=60).stdout
+        text = _pdf_text(p)
+        if text is None:
+            return "Can't read this PDF: it may be scanned (images only) or damaged. Use open_with_default to show it."
         lines = text.splitlines(keepends=True)
     else:
         if p.stat().st_size > 50_000_000:
             return "File is too large to read directly; use run_shell with head/grep."
         if _is_binary(p):
-            kind = subprocess.run(["file", "-b", str(p)], capture_output=True, text=True).stdout.strip()
+            kind = (subprocess.run(["file", "-b", str(p)], capture_output=True, text=True).stdout.strip()
+                    if shutil.which("file") else p.suffix.lstrip(".").upper() + " file" if p.suffix else "")
             return f"{p} is a binary file ({kind or 'unknown type'}), not text. Use open_with_default to open it."
         with p.open("r", encoding="utf-8", errors="replace") as f:
             lines = f.readlines()

@@ -4,11 +4,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-agent"
-version = "0.1.0"
-description = "A personal, fully local AI agent for Linux desktops (Ollama + plugins + GUI + voice)."
+version = "0.2.0"
+description = "A personal AI agent that runs entirely on your own computer: Ollama models, plugins, GUI, voice. Linux and Windows."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+keywords = ["ai", "agent", "ollama", "local", "llm", "assistant", "desktop", "privacy"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: X11 Applications :: Qt",
+  "Environment :: Win32 (MS Windows)",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# The core app: chat, files, shell, web search, memory. Everything else is an optional feature that
+# `local-agent setup <name>` installs (the extras below list the same packages, for manual installs).
 dependencies = [
   "httpx>=0.27",
   "beautifulsoup4>=4.12",
@@ -18,16 +32,23 @@ dependencies = [
   "keyring>=25.0",
   "markdown>=3.5",
   "Pygments>=2.17",
-  "playwright>=1.45",
+  "pypdf>=4.0",
 ]
 
 [project.optional-dependencies]
 gui = ["PySide6>=6.6"]
+browser = ["playwright>=1.44"]
 voice = ["faster-whisper>=1.0", "sounddevice>=0.4", "numpy>=1.26", "piper-tts>=1.2"]
+desktop = ["pyautogui>=0.9.54; sys_platform == 'win32'", "pygetwindow>=0.0.9; sys_platform == 'win32'",
+           "pyperclip>=1.8; sys_platform == 'win32'"]
 images = ["torch>=2.2", "diffusers>=0.27", "transformers>=4.40", "accelerate>=0.30", "safetensors>=0.4"]
 video = ["torch>=2.2", "diffusers>=0.33", "transformers>=4.40", "accelerate>=0.30", "safetensors>=0.4",
          "imageio>=2.34", "imageio-ffmpeg>=0.5", "ftfy>=6.1"]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "playwright>=1.44", "PySide6>=6.6", "numpy>=1.26"]
+
+[project.urls]
+Homepage = "https://github.com/IssiahB/local-agent"
+Issues = "https://github.com/IssiahB/local-agent/issues"
 
 [project.scripts]
 local-agent = "agent.__main__:main"
@@ -37,3 +58,6 @@ include = ["agent*"]
 
 [tool.setuptools.package-data]
 agent = ["templates/*.md", "templates/*.toml", "ui/*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -23,7 +23,7 @@ GUIDE = (
     "gives you."
 )
 UNAVAILABLE = ("Video generation isn't installed. The owner can install it (free) by running "
-               "`local-agent setup-video` in a terminal.")
+               "`local-agent setup video` in a terminal.")
 
 
 def _installed() -> bool:

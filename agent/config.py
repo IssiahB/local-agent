@@ -8,8 +8,11 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
-CONFIG_DIR = Path(os.environ.get("LOCAL_AGENT_CONFIG_DIR", "~/.config/local-agent")).expanduser()
-DATA_DIR = Path(os.environ.get("LOCAL_AGENT_DATA_DIR", "~/.local/share/local-agent")).expanduser()
+from .system import config_dir, data_dir
+
+CONFIG_DIR = config_dir()
+DATA_DIR = data_dir()
+PLUGINS_DIR = CONFIG_DIR / "plugins"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 INTRO_FILE = DATA_DIR / "INTRODUCTION.md"
 MEMORY_FILE = DATA_DIR / "memory.md"
@@ -88,6 +91,35 @@ class Config:
         for part in parents:
             node = node.setdefault(part, {})
         node[last] = value
+
+
+def _toml_value(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def save_setting(section: str, key: str, value, path: Path | None = None) -> None:
+    """Write `key = value` under [section] in config.toml (keeping comments), adding the section if needed."""
+    import re
+    path = path or CONFIG_FILE
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    line = f"{key} = {_toml_value(value)}"
+    m = re.search(rf"(?ms)^\[{re.escape(section)}\]\s*\n(.*?)(?=^\[|\Z)", text)
+    pat = rf"(?m)^#?[ \t]*{re.escape(key)}[ \t]*=.*$"
+    if m and re.search(pat, m.group(1)):
+        body = re.sub(pat, lambda _: line, m.group(1), count=1)
+        text = text[:m.start(1)] + body + text[m.end(1):]
+    elif m:
+        text = text[:m.start(1)] + line + "\n" + text[m.start(1):]
+    else:
+        text = text.rstrip() + f"\n\n[{section}]\n{line}\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def which(cmd: str) -> str | None:

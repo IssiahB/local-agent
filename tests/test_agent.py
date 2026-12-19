@@ -1,3 +1,6 @@
+import sys
+
+import pytest
 from agent import config as cfg
 
 
@@ -79,6 +82,7 @@ def test_deny_in_config_hides_tool(make_agent, fake_ollama):
     assert "write_file" not in names and "read_file" in names
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="uses a shell-script stand-in for the claude CLI")
 def test_claude_tool_only_when_enabled(make_agent, fake_ollama, monkeypatch, tmp_path):
     import shutil
     fake = tmp_path / "claude"
@@ -129,7 +133,7 @@ def test_user_plugin(make_agent, fake_ollama, tmp_path):
 
 
 def test_history_trimming(make_agent, fake_ollama):
-    agent, _ = make_agent(llm__num_ctx=8192)
+    agent, _ = make_agent(llm__num_ctx=10240)
     for i in range(30):
         agent.history += [{"role": "user", "content": f"q{i} " + "x" * 400}, {"role": "assistant", "content": "a"}]
     msgs = agent._messages()
@@ -178,7 +182,7 @@ def test_gmail_appears_after_setup_while_running(make_agent, fake_ollama, monkey
     fake_ollama.replies = [{"content": "ok"}]
     agent.run("hi")
     system = fake_ollama.requests[-1]["messages"][0]["content"]
-    assert "### gmail — NOT AVAILABLE" in system and "setup-gmail" in system
+    assert "### gmail — NOT AVAILABLE" in system and "local-agent setup gmail" in system
     assert "gmail_search" not in [t["function"]["name"] for t in fake_ollama.requests[-1]["tools"]]
 
     import os, time
@@ -309,7 +313,7 @@ def test_ollama_drop_is_retried(make_agent, fake_ollama, monkeypatch):
 
 def test_free_time_keeps_memory_and_gives_no_task(make_agent, fake_ollama):
     agent, _ = make_agent()
-    agent.memory.add("Owner's GitHub username is IssiahB")
+    agent.memory.add("Owner's GitHub username is octocat")
     fake_ollama.replies += [
         {"tool_calls": [("list_dir", {"path": "~"})]},
         {"content": "I looked around the home folder. Interesting."},
@@ -319,7 +323,7 @@ def test_free_time_keeps_memory_and_gives_no_task(make_agent, fake_ollama):
     answers = agent.autonomous(5, on_round=lambda i, n, label: turns.append(label))
     assert turns == ["Turn 1 of 5", "Turn 2 of 5"] and len(answers) == 2   # it chose to stop
     first = fake_ollama.requests[0]
-    assert "IssiahB" in first["messages"][0]["content"]                    # memory is in the prompt
+    assert "octocat" in first["messages"][0]["content"]                    # memory is in the prompt
     kickoff = first["messages"][-1]["content"]
     assert "Do whatever you want" in kickoff
     for steering in ("useful", "task", "suggest", "report", "Ideas"):      # no task, no steering
@@ -327,7 +331,7 @@ def test_free_time_keeps_memory_and_gives_no_task(make_agent, fake_ollama):
     assert any(t["function"]["name"] == "remember" for t in first.get("tools", []))
     notes = [e for e in agent.memory.entries() if " free-time] " in e]
     assert len(notes) == 1 and "list_dir" in notes[0] and "I'm done" in notes[0]
-    assert any("IssiahB" in e for e in agent.memory.entries())             # other memories untouched
+    assert any("octocat" in e for e in agent.memory.entries())             # other memories untouched
 
     # the journal keeps only the last 3 sessions
     for k in range(4):

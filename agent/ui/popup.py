@@ -1,4 +1,4 @@
-"""Quick-ask popup for a global hotkey (Ctrl+Alt+Space by default, set up by install.sh).
+"""Quick-ask popup for a global hotkey (Ctrl+Alt+Space on Linux, Ctrl+Alt+A on Windows; set up by `local-agent setup hotkey`).
 
 A small always-on-top box: type (or hold the mic) → answer streams in below. Esc closes.
 It's its own short-lived session but shares memory and introduction with the main app.

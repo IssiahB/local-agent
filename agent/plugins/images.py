@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from . import tool
+from ..system import no_window
 from .files import _read_risk, not_found, resolve
 
 _GEN_GUIDE = (
@@ -32,11 +33,11 @@ def GUIDE(ctx, ready: list[str]) -> str:
     if "generate_image" in ready:
         return _GEN_GUIDE
     return ("look_at_image(path, question) shows a picture file to the vision model. Image GENERATION isn't "
-            "installed: if the owner wants a picture made, tell them to run `local-agent setup-images` (free, ~12 GB).")
+            "installed: if the owner wants a picture made, tell them to run `local-agent setup images` (free, ~12 GB).")
 
 
 UNAVAILABLE = ("Image generation isn't installed. The owner can install it (free, about 12 GB) by running "
-               "`local-agent setup-images` in a terminal. look_at_image may still work.")
+               "`local-agent setup images` in a terminal. look_at_image may still work.")
 
 SHAPES = ["square", "portrait", "landscape", "wide"]
 
@@ -71,8 +72,9 @@ def _run_generator(ctx, args: list[str], timeout: float, module: str = "agent.im
                    label: str = "Image") -> tuple[str, str]:
     """Run a generator process (agent.imagegen / agent.videogen); returns ("SAVED", path) or ("ERROR", message)."""
     cmd = [sys.executable, "-m", module, *args]
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "PYTHONIOENCODING": "utf-8"}
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
+                            encoding="utf-8", errors="replace", **no_window(),
                             cwd=str(Path(__file__).resolve().parents[2]))
     result, deadline, tail = ("ERROR", "the image generator stopped without saying why"), time.monotonic() + timeout, []
     stop = getattr(getattr(ctx, "agent", None), "_stop", None)

@@ -58,7 +58,7 @@ def test_generator_reports_missing_model(monkeypatch, tmp_path, capsys):
         raise OSError("Cannot find the requested files in the local cache (local_files_only=True)")
     monkeypatch.setattr(sys.modules["diffusers"].AutoPipelineForText2Image, "from_pretrained", staticmethod(missing))
     assert imagegen.main(["--prompt", "x", "--out", str(tmp_path / "x.png")]) == 1
-    assert "isn't downloaded yet. Run: local-agent setup-images" in capsys.readouterr().out
+    assert "isn't downloaded yet. Run: local-agent setup images" in capsys.readouterr().out
 
 
 def test_generate_image_tool(make_agent, fake_ollama, monkeypatch, tmp_path):
@@ -95,7 +95,7 @@ def test_generate_image_unavailable_tells_owner_how(make_agent, monkeypatch, fak
     fake_ollama.replies += [{"content": "ok"}]
     agent.run("hi")
     system = fake_ollama.requests[0]["messages"][0]["content"]
-    assert "local-agent setup-images" in system
+    assert "local-agent setup images" in system
     assert "generate_image" not in [t["function"]["name"] for t in fake_ollama.requests[0].get("tools", [])]
 
 

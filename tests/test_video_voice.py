@@ -120,7 +120,8 @@ def test_video_shows_in_chat(tmp_path):
     vid.write_bytes(b"x")
     Image.new("RGB", (8, 8)).save(prev)
     html = render_transcript([["video", f"{vid}\n{prev}"]], PALETTES["dark"], "Atlas", False)
-    assert "▶ Play video" in html and f'href="file://{vid}"' in html and "c.jpg" in html
+    from agent.ui.theme import file_url
+    assert "▶ Play video" in html and f'href="{file_url(vid)}"' in html and "c.jpg" in html
 
 
 def test_voice_mode_changes_how_it_writes(make_agent, fake_ollama):
@@ -140,8 +141,8 @@ def test_speakable_strips_what_a_voice_cant_read():
     from agent.voice import _speakable
     said = _speakable("### 📬 Inbox\n- **Sarah**: invoice ✅\n- 80% & rising → check\n\n| A | B |\n|---|---|\n"
                       "| x | y |\n\nSee https://example.com or ~/Pictures/a.png 🎉\n```bash\nls\n```\n"
-                      "In the chat: local-agent setup-video")
-    for bad in ("📬", "✅", "🎉", "*", "#", "|", "http", "~/", "ls", "setup-video", "%", "&", "→"):
+                      "In the chat: local-agent setup video")
+    for bad in ("📬", "✅", "🎉", "*", "#", "|", "http", "~/", "ls", "setup video", "%", "&", "→"):
         assert bad not in said, bad
     assert said.startswith("Inbox. Sarah: invoice. 80 percent and rising to check.")
     assert "x, y." in said and "a link" in said and "a file path" in said

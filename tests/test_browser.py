@@ -7,9 +7,21 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("playwright")
-CHROMIUM = "/opt/pw-browsers/chromium"
-if not os.path.exists(CHROMIUM):
-    pytest.skip("no local chromium for browser tests", allow_module_level=True)
+
+
+def _chromium() -> str:
+    """A Chromium to test with: this machine's preinstalled one, else the one `playwright install` downloaded."""
+    if os.path.exists("/opt/pw-browsers/chromium"):
+        return "/opt/pw-browsers/chromium"
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        exe = p.chromium.executable_path
+    return exe if os.path.exists(exe) else ""
+
+
+CHROMIUM = _chromium()
+if not CHROMIUM:
+    pytest.skip("no Chromium for browser tests (run: python -m playwright install chromium)", allow_module_level=True)
 
 
 @pytest.fixture(scope="module")
