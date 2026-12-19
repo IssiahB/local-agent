@@ -51,6 +51,19 @@ def load(model: str, download: bool = False):
     return pipe, cuda
 
 
+def download(model: str) -> None:
+    """Fetch the model files only: nothing is loaded into memory or onto the graphics card."""
+    from diffusers import DiffusionPipeline
+    try:
+        DiffusionPipeline.download(model, variant="fp16")
+    except Exception:  # no fp16 variant
+        DiffusionPipeline.download(model)
+
+
+BUG_NOTE = ("INTERNAL ERROR in the image plugin (a bug or install problem, not your description; retrying or "
+            "rewording won't help). Tell the owner in one or two sentences, quoting the error, and stop.")
+
+
 def generate(prompt: str, out: str, model: str = DEFAULT_MODEL, size: str = "square", base: int = 512,
              steps: int = 4, guidance: float = 0.0, seed: int | None = None, avoid: str = "") -> str:
     import torch
@@ -84,7 +97,7 @@ def main(argv=None) -> int:
     try:
         if a.download:
             say("STATUS", f"downloading {a.model} (several GB, once)…")
-            load(a.model, download=True)
+            download(a.model)
             say("SAVED", "model ready")
             return 0
         say("SAVED", generate(a.prompt, a.out, a.model, a.size, a.base, a.steps, a.guidance, a.seed, a.avoid))
@@ -101,7 +114,7 @@ def main(argv=None) -> int:
         msg = str(e)
         if "out of memory" in msg.lower():
             msg = "the graphics card ran out of memory. Try a smaller size, or close other GPU programs."
-        say("ERROR", f"{type(e).__name__}: {msg.splitlines()[0][:300] if msg else ''}")
+        say("ERROR", f"{BUG_NOTE} {type(e).__name__}: {msg.splitlines()[0][:300] if msg else ''}")
     return 1
 
 

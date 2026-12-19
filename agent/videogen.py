@@ -22,6 +22,8 @@ ENGINES = {
                     "steps": 4, "size": 512, "frames": 16, "fps": 8},
     "wan": {"base": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers", "steps": 25, "size": 480, "frames": 33, "fps": 16},
 }
+BUG_NOTE = ("INTERNAL ERROR in the video plugin (a bug or install problem, not your description; retrying or "
+            "rewording won't help). Tell the owner in one or two sentences, quoting the error, and stop.")
 WAN_NEGATIVE = "blurry, low quality, distorted, static, still image, watermark, text, worst quality, deformed"
 
 
@@ -45,8 +47,36 @@ def _animatediff(base: str, motion: str, steps: int, download: bool):
                                                         beta_schedule="linear")
     if cuda:
         pipe.to("cuda")
-    pipe.enable_vae_slicing()
+    save_memory(pipe)
     return pipe, cuda, steps
+
+
+def save_memory(pipe) -> None:
+    """Decode frames one at a time. The method moved from the pipeline to its VAE in newer diffusers."""
+    for target, name in ((getattr(pipe, "vae", None), "enable_slicing"), (pipe, "enable_vae_slicing")):
+        fn = getattr(target, name, None)
+        if callable(fn):
+            try:
+                fn()
+                return
+            except Exception:
+                pass
+
+
+def download(engine: str, base_model: str = "", steps: int = 0) -> str:
+    """Fetch the model files only: nothing is loaded into memory or onto the graphics card."""
+    from diffusers import DiffusionPipeline
+    from huggingface_hub import hf_hub_download
+
+    e = ENGINES.get(engine, ENGINES["animatediff"])
+    base_model = base_model or e["base"]
+    if engine != "wan":
+        steps = min((1, 2, 4, 8), key=lambda s: abs(s - (steps or e["steps"])))
+        say("STATUS", "downloading the motion model…")
+        hf_hub_download(e["motion"], f"animatediff_lightning_{steps}step_diffusers.safetensors")
+    say("STATUS", f"downloading {base_model} (several GB, once)…")
+    DiffusionPipeline.download(base_model)
+    return "model ready"
 
 
 def _wan(base: str, download: bool):
@@ -119,8 +149,11 @@ def main(argv=None) -> int:
     ap.add_argument("--download", action="store_true", help="download the model and exit")
     a = ap.parse_args(argv)
     try:
+        if a.download:
+            say("SAVED", download(a.engine, a.base_model, a.steps))
+            return 0
         say("SAVED", generate(a.prompt, a.out, a.engine, a.size, a.base_model, a.steps, a.resolution, a.frames,
-                              a.fps, a.seed, download_only=a.download))
+                              a.fps, a.seed))
         return 0
     except ImportError as e:
         say("ERROR", f"video generation isn't installed ({e.name}). Run: local-agent setup-video")
@@ -133,7 +166,7 @@ def main(argv=None) -> int:
         elif "out of memory" in low:
             msg = "the graphics card ran out of memory. Try a shorter or smaller video, or close other GPU programs."
         else:
-            msg = f"{type(e).__name__}: {msg.splitlines()[0][:300] if msg else ''}"
+            msg = f"{BUG_NOTE} {type(e).__name__}: {msg.splitlines()[0][:300] if msg else ''}"
         say("ERROR", msg)
     return 1
 

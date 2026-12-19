@@ -62,6 +62,14 @@ def cmd_auto(args) -> int:
     return 0
 
 
+def _gentle(cmd: list[str]) -> list[str]:
+    """Run big installs/downloads at low CPU and disk priority so the desktop stays responsive."""
+    pre = ["nice", "-n", "15"] if shutil.which("nice") else []
+    if shutil.which("ionice"):
+        pre += ["ionice", "-c", "2", "-n", "7"]
+    return pre + cmd
+
+
 IMAGE_PACKAGES = ["torch>=2.2", "diffusers>=0.27", "transformers>=4.40", "accelerate>=0.30", "safetensors>=0.4"]
 
 
@@ -74,11 +82,11 @@ def cmd_setup_images(args) -> int:
     print(f"and the free model {model}. Download: about 5 GB of libraries + about 7 GB of model.\n")
     if not args.yes and input("Continue? [y/N] ").strip().lower()[:1] != "y":
         return 1
-    if subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", *IMAGE_PACKAGES]) != 0:
+    if subprocess.call(_gentle([sys.executable, "-m", "pip", "install", "--upgrade", *IMAGE_PACKAGES])) != 0:
         print("\n✘ Installing the libraries failed (see above). Check your internet and disk space.")
         return 1
-    print(f"\nDownloading {model}…")
-    code = subprocess.call([sys.executable, "-m", "agent.imagegen", "--download", "--model", model])
+    print(f"\nDownloading {model}… (progress bars below; this can take a while, the desktop stays usable)")
+    code = subprocess.call(_gentle([sys.executable, "-m", "agent.imagegen", "--download", "--model", model]))
     print("\n✔ Image generation is ready. Restart the app (Quit, then reopen) to use it." if code == 0 else
           "\n✘ The model download failed (see above). Run this command again to retry.")
     return code
@@ -98,13 +106,13 @@ def cmd_setup_video(args) -> int:
     print(f"Download: about 5 GB of libraries (shared with image generation) + {size}.\n")
     if not args.yes and input("Continue? [y/N] ").strip().lower()[:1] != "y":
         return 1
-    if subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", *VIDEO_PACKAGES]) != 0:
+    if subprocess.call(_gentle([sys.executable, "-m", "pip", "install", "--upgrade", *VIDEO_PACKAGES])) != 0:
         print("\n✘ Installing the libraries failed (see above). Check your internet and disk space.")
         return 1
     cmd = [sys.executable, "-m", "agent.videogen", "--download", "--engine", engine]
     if conf.get("video.base_model"):
         cmd += ["--base-model", conf.get("video.base_model")]
-    code = subprocess.call(cmd)
+    code = subprocess.call(_gentle(cmd))
     print("\n✔ Video generation is ready. Restart the app (Quit, then reopen) to use it." if code == 0 else
           "\n✘ The model download failed (see above). Run this command again to retry.")
     return code

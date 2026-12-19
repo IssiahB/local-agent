@@ -17,8 +17,8 @@ def _fake_libs(monkeypatch, calls, tmp_path):
         def to(self, *a, **k):
             return self
 
-        def enable_vae_slicing(self):
-            pass
+        # like diffusers 0.43: no pipe.enable_vae_slicing(); slicing lives on the VAE
+        vae = types.SimpleNamespace(enable_slicing=lambda: calls.append("vae slicing"))
 
     class Adapter:
         def load_state_dict(self, sd):
@@ -35,12 +35,13 @@ def _fake_libs(monkeypatch, calls, tmp_path):
     diffusers.AnimateDiffPipeline = types.SimpleNamespace(
         from_pretrained=lambda base, **kw: calls.append(("base", base, kw["local_files_only"])) or Pipe())
     diffusers.MotionAdapter = Adapter
+    diffusers.DiffusionPipeline = types.SimpleNamespace(download=lambda base, **kw: calls.append(("download", base)))
     diffusers.EulerDiscreteScheduler = types.SimpleNamespace(from_config=lambda c, **kw: calls.append(("sched", kw)))
     utils = types.ModuleType("diffusers.utils")
     utils.export_to_video = lambda frames, out, fps: (calls.append(("export", len(frames), fps)),
                                                        open(out, "wb").write(b"mp4"))
     hub = types.ModuleType("huggingface_hub")
-    hub.hf_hub_download = lambda repo, name, local_files_only: calls.append(("ckpt", repo, name)) or "x"
+    hub.hf_hub_download = lambda repo, name, local_files_only=False: calls.append(("ckpt", repo, name)) or "x"
     st = types.ModuleType("safetensors.torch")
     st.load_file = lambda path, device: {}
     for name, mod in (("torch", torch), ("diffusers", diffusers), ("diffusers.utils", utils),
@@ -60,7 +61,31 @@ def test_videogen_animatediff(monkeypatch, tmp_path, capsys):
     kw = [c for c in calls if isinstance(c, dict)][0]
     assert kw["num_frames"] == 16 and kw["num_inference_steps"] == 4 and kw["guidance_scale"] == 1.0
     assert ("export", 16, 8) in calls
+    assert "vae slicing" in calls                                                  # works on new diffusers
     assert f"SAVED: {out}" in capsys.readouterr().out
+
+
+def test_video_setup_only_downloads(monkeypatch, tmp_path):
+    """Setup must not load the model into memory or onto the GPU (that froze the owner's desktop)."""
+    from agent import videogen
+    calls = []
+    _fake_libs(monkeypatch, calls, tmp_path)
+    assert videogen.main(["--download"]) == 0
+    assert ("download", "emilianJR/epiCRealism") in calls
+    assert any(c[0] == "ckpt" for c in calls if isinstance(c, tuple))
+    assert not any(c[0] == "base" for c in calls if isinstance(c, tuple)) and "adapter" not in calls
+
+
+def test_video_internal_error_tells_agent_not_to_retry(monkeypatch, tmp_path, capsys):
+    from agent import videogen
+    _fake_libs(monkeypatch, [], tmp_path)
+
+    def broken(*a, **k):
+        raise AttributeError("'AnimateDiffPipeline' object has no attribute 'something'")
+    monkeypatch.setattr(sys.modules["diffusers"].AnimateDiffPipeline, "from_pretrained", broken)
+    assert videogen.main(["--prompt", "x", "--out", str(tmp_path / "x.mp4")]) == 1
+    out = capsys.readouterr().out
+    assert "INTERNAL ERROR" in out and "won't help" in out and "AttributeError" in out
 
 
 def test_generate_video_tool(make_agent, fake_ollama, monkeypatch, tmp_path):
