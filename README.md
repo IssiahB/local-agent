@@ -1,317 +1,393 @@
 # Local Agent
 
-A personal AI agent that runs **on your own Linux computer**. It needs no API key and no subscription,
-and nothing leaves your machine unless a tool you allow sends it.
+**A personal AI agent that runs entirely on your own computer.** It chats, works with your files, runs
+commands, searches the web, drives a browser, reads your email, sees your screen, talks, and makes pictures
+and videos. It runs on free, open models through [Ollama](https://ollama.com), with no subscription and no
+API key, and nothing leaves your machine unless a tool you approve sends it.
 
-- 🧠 **Local brain:** an open-weight model (default **Qwen3 8B**) running on your GPU through [Ollama](https://ollama.com)
-- 🛠 **Acts on your computer** through plugins: shell, files, web search and reading, Gmail (read and drafts),
-  screen vision plus mouse and keyboard control, desktop notifications, and clipboard
-- 🔐 **Asks before risky actions**, with per-tool permissions you control
-- 💬 **Three ways to talk to it:** a desktop chat window, a **Ctrl+Alt+Space** quick-ask popup, and **voice**
-  (Whisper speech-to-text and Piper text-to-speech, both local)
-- 📝 **Self-knowledge and memory:** an `INTRODUCTION.md` it reads every session, a `memory.md` it keeps
-  between sessions, and a live `thoughts.log`
-- 🤝 **Optional "Ask Claude" switch:** when a task is too hard, it can ask Claude for help through *your own*
-  Claude Code login, with your permission each time
+Runs on **Linux** and **Windows 10/11**.
 
-Built for Linux Mint and Ubuntu on **X11**. Tuned for a laptop with an **RTX 4060 (8 GB)** and **16 GB RAM**.
+![The Local Agent window: chat on the left, the agent's live thoughts and tool calls on the right](docs/screenshot.png)
+
+- **Plugins for real work:** files, shell (bash or PowerShell), web search, a browser it can click through,
+  Gmail (read and drafts only), screen and keyboard control, image and video generation, memory.
+- **You stay in charge:** reading is automatic; anything that changes something asks you first, and risky
+  commands always ask.
+- **Plug-and-play models:** use any Ollama model and switch with one click or one command.
+- **Install only what you want:** the installer asks about each optional feature, and you can add any of them later.
+- **Desktop app, quick-ask hotkey, terminal chat and voice,** plus a "free time" mode where it does whatever it likes.
+
+> **Heads-up:** this is an agent that can act on your computer. Read the permission prompts before you click
+> Allow. Small local models make mistakes.
 
 ---
 
-## Install
+## Contents
+
+- [Requirements](#requirements)
+- [Install on Linux](#install-on-linux)
+- [Install on Windows](#install-on-windows)
+- [Optional features (plugins)](#optional-features-plugins)
+- [Switching the AI model](#switching-the-ai-model)
+- [Using it](#using-it)
+- [Permissions and safety](#permissions-and-safety)
+- [Files and settings](#files-and-settings)
+- [Writing your own plugin](#writing-your-own-plugin)
+- [How it works](#how-it-works)
+- [Troubleshooting](#troubleshooting)
+- [Updating and uninstalling](#updating-and-uninstalling)
+- [Development](#development)
+
+## Requirements
+
+| | Minimum | Recommended |
+|---|---|---|
+| OS | Linux (Ubuntu 22.04+, Mint 21+, Debian 12, Fedora, Arch, openSUSE) or Windows 10/11 | Ubuntu/Mint 24.04-based, or Windows 11 |
+| Memory | 8 GB RAM | 16 GB RAM |
+| Graphics | none (runs on the CPU, slowly) | NVIDIA GPU with 8 GB+ memory |
+| Disk | 10 GB free | 30 GB+ if you want images and video |
+| Python | 3.11+ (the installer gets it on Windows) | 3.12 |
+
+The installer picks a model that fits your graphics card: `qwen3:4b` for small or no GPUs, `qwen3:8b` for
+8 GB, `qwen3:14b` for 12 GB+. [Switch any time](#switching-the-ai-model).
+
+## Install on Linux
 
 ```bash
-git clone https://github.com/<you>/local-agent.git
+git clone https://github.com/IssiahB/local-agent.git
 cd local-agent
 ./install.sh
 ```
 
-The installer does the following:
-1. Installs system tools: `xdotool`, `wmctrl`, `xclip`, `espeak-ng` and the audio libraries
-2. Installs **Ollama** and tunes it for 8 GB of VRAM (flash attention, 8-bit KV cache, one model loaded at a time)
-3. Downloads `qwen3:8b` (~5 GB) and `qwen3-vl:8b` (~6 GB, for seeing the screen)
-4. Creates a Python virtualenv in `~/.local/share/local-agent/venv` and puts `local-agent` in `~/.local/bin`
-5. Downloads the voice models (Whisper `base.en` and the Piper "lessac" voice)
-6. Adds **Local Agent** to your menu and binds **Ctrl+Alt+Space** to the quick-ask popup
-7. Offers to install Claude Code (optional, only needed for "Ask Claude")
+The installer:
 
-Options: `--no-vision`, `--no-voice`, `--no-hotkey`, `--autostart`, `--model <ollama-model>`.
+1. installs a few system packages (it asks for your password)
+2. installs [Ollama](https://ollama.com) and tunes it for consumer GPUs
+3. installs the app into its own Python environment (`~/.local/share/local-agent/venv`) and adds the
+   `local-agent` command
+4. suggests an AI model for your GPU and downloads it
+5. **asks about each optional feature, one at a time** (see below)
+6. adds the app to your applications menu and checks everything with `local-agent doctor`
 
-Check everything with `local-agent doctor`.
+Open **Local Agent** from your menu, or run `local-agent` (in a new terminal).
 
-**Disk space:** you need about 15 GB free. If your disk is nearly full, clear `~/.cache`, old Timeshift snapshots,
-or run `sudo apt clean` first.
+Installer options: `--yes` (accept the suggested answers), `--all` (every feature), `--minimal` (core only),
+`--model qwen3:14b` (choose the model).
 
-## Use it
+## Install on Windows
 
-| How | Command |
+1. Get the code. Either run `git clone https://github.com/IssiahB/local-agent.git`, or click
+   **Code → Download ZIP** on GitHub and unzip it.
+2. Open **PowerShell** in the `local-agent` folder (in File Explorer: Shift + right-click → *Open PowerShell
+   window here*) and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+It installs Python 3.12 and Ollama with `winget` if you don't have them, then does the same steps as on Linux. The app goes in
+`%LOCALAPPDATA%\local-agent`, and the `local-agent` command is added to your PATH (open a **new**
+PowerShell window to use it). Open **Local Agent** from the Start menu.
+
+Installer options: `-Yes`, `-All`, `-Minimal`, `-Model qwen3:14b`.
+
+## Optional features (plugins)
+
+Always included: **chat, files, shell, web search, memory**. Everything else is optional. The installer
+asks about each one, and you can add any of them later with **`local-agent setup <name>`**, or in the app with
+**☰ → Plugins & features… → Set up**.
+
+| Name | Feature | Download | Set up later with |
+|---|---|---|---|
+| `vision` | The agent can look at the screen, pictures and web pages | ~6 GB | `local-agent setup vision` |
+| `desktop` | Screen control: mouse, keyboard, windows (asks each time) | small | `local-agent setup desktop` |
+| `browser` | A real browser window it can click through, fill forms in, and test sites with | small (~170 MB without Chrome) | `local-agent setup browser` |
+| `voice` | Talk to it with your microphone and hear its replies | ~250 MB | `local-agent setup voice` |
+| `gmail` | Read email and write drafts (it can never send) | none | `local-agent setup gmail` |
+| `claude` | "Ask Claude" for help on hard problems, with your own Claude login | small | `local-agent setup claude` |
+| `images` | Make pictures from descriptions (SDXL-Turbo) | ~12 GB | `local-agent setup images` |
+| `video` | Make short video clips (AnimateDiff-Lightning) | ~9 GB (shares ~5 GB with images) | `local-agent setup video` |
+| `hotkey` | Quick-ask popup from anywhere: Ctrl+Alt+Space (Linux), Ctrl+Alt+A (Windows) | none | `local-agent setup hotkey` |
+| `autostart` | Start quietly in the background when you log in | none | `local-agent setup autostart` |
+
+```bash
+local-agent plugins                  # what's ready and what isn't
+local-agent setup                    # go through the features you haven't set up yet
+local-agent setup voice browser      # set up specific ones
+local-agent plugins disable gmail    # turn a plugin off (enable to turn it back on)
+```
+
+If a feature isn't set up, the agent knows. Ask for something it can't do yet and it tells you the command
+that adds it. Details for each feature:
+
+<details>
+<summary><b>vision</b>: the agent can see</summary>
+
+Downloads the vision model (`qwen3-vl:8b`) for looking at the screen (`desktop`), checking generated
+pictures (`images`) and screenshots of web pages (`browser`). Use a smaller one on small GPUs:
+`local-agent model use gemma3:4b --vision`.
+</details>
+
+<details>
+<summary><b>desktop</b>: mouse and keyboard control</summary>
+
+- **Linux:** installs `xdotool`, `wmctrl` and `xclip`. It works in **X11** sessions only. Wayland blocks
+  programs from controlling the screen, so if you're on Wayland, choose an "Xorg"/X11 session on the login screen.
+- **Windows:** installs `pyautogui`, `pygetwindow` and `pyperclip`.
+
+The agent prefers commands and keyboard shortcuts, and uses clicking as a last resort (it's slower and can
+miss). Every click, keypress and typed text asks you first.
+</details>
+
+<details>
+<summary><b>browser</b>: a browser the agent drives</summary>
+
+Uses [Playwright](https://playwright.dev) with your **Google Chrome** if installed, otherwise a downloaded
+Chromium. It runs with **its own separate profile**, so it never touches your normal browser. Logins you do in
+its window are remembered. The agent sees each page as text with numbered links and buttons, and acts by
+number. It won't type passwords or card numbers, and buttons like *Buy*, *Send* or *Delete* always ask you first.
+</details>
+
+<details>
+<summary><b>voice</b>: talk and listen</summary>
+
+Speech recognition with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (`base.en`), and speech
+with [Piper](https://github.com/rhasspy/piper) (the "lessac" voice). Both run on the CPU so the GPU stays
+free for the model. On Windows, if Piper isn't available, it uses the built-in Windows voice. In the app,
+click **🎤** (or press Ctrl+M), speak, then click again. Turn on **🔊 Speak** to hear replies: the agent then
+writes in plain spoken sentences, with no emojis, tables or links read out.
+</details>
+
+<details>
+<summary><b>gmail</b>: read and draft (never send)</summary>
+
+1. Turn on [2-Step Verification](https://myaccount.google.com/security) for your Google account.
+2. Create an **App Password** at <https://myaccount.google.com/apppasswords>.
+3. Make sure IMAP is on: Gmail → Settings → *Forwarding and POP/IMAP*.
+4. Run `local-agent setup gmail` and enter your address and the app password.
+
+The password goes into your system keyring (Secret Service on Linux, Credential Manager on Windows), never into
+a file. The agent searches and reads with IMAP (without marking emails as read) and saves drafts to your Drafts
+folder. It has **no way to send**.
+</details>
+
+<details>
+<summary><b>claude</b>: Ask Claude (optional, uses your Claude account)</summary>
+
+Installs the [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI. Run `claude` once to log in,
+then turn on **✦ Ask Claude** in the app. When a task is too hard, the agent can ask Claude for advice (read-only:
+Claude can read files and search, but can't change anything). Every call asks your permission. This needs a
+Claude subscription; everything else in Local Agent is free.
+</details>
+
+<details>
+<summary><b>images</b> and <b>video</b>: make pictures and clips</summary>
+
+Free, open models through Hugging Face [diffusers](https://github.com/huggingface/diffusers):
+
+- **Images:** [SDXL-Turbo](https://huggingface.co/stabilityai/sdxl-turbo) by default (Stability AI Community
+  License: free for personal and small-business use). Use any diffusers model via `[images] model` in the settings.
+- **Video:** [AnimateDiff-Lightning](https://huggingface.co/ByteDance/AnimateDiff-Lightning) (2-second clips
+  in under a minute), or set `[video] engine = "wan"` for [Wan 2.1](https://github.com/Wan-Video/Wan2.1)
+  (Apache-2.0: better quality, ~20 GB, several minutes per clip).
+
+Ask for *"a lighthouse at sunset, oil painting"* or *"waves rolling onto a beach, slow motion"*. Results appear
+in the chat and are saved to `Pictures/agent-images` and `Videos/agent-videos`. While drawing, the chat model is
+unloaded from the GPU so both fit on an 8 GB card. An NVIDIA GPU is strongly recommended: on the CPU it is very slow.
+</details>
+
+## Switching the AI model
+
+Any [Ollama model](https://ollama.com/library) works. Models that support **tools** can use the plugins;
+others can still chat (the agent tells you when a model is chat-only).
+
+**In the app:** click the **🤖 model** button in the header and pick a downloaded model, or choose
+**Download another model…** to see recommendations for your GPU and download one with a progress bar. The
+switch takes effect on your next message, and your conversation carries on.
+
+**In the terminal:**
+
+```bash
+local-agent model                        # current model, downloaded ones, recommendations for your GPU
+local-agent model use llama3.1:8b        # switch (downloads it first if needed)
+local-agent model use gemma3:4b --vision # change the vision model
+local-agent model pull qwen3:14b         # download without switching
+```
+
+In `local-agent chat`, type `/model llama3.1:8b`.
+
+| Model | Download | GPU memory | Notes |
+|---|---|---|---|
+| `qwen3:4b` | 2.5 GB | 4 GB+ | Small and quick; good for CPU-only computers |
+| `qwen3:8b` | 5.2 GB | 8 GB | **Default.** Best all-rounder for 8 GB GPUs |
+| `llama3.1:8b` | 4.9 GB | 8 GB | Good at chat, weaker at multi-step tool use |
+| `granite3.3:8b` | 4.9 GB | 8 GB | Careful and concise |
+| `qwen3:14b` | 9.3 GB | 12 GB | Smarter |
+| `gpt-oss:20b` | 14 GB | 16 GB | Strong reasoning |
+| `qwen3:30b-a3b` | 19 GB | 20 GB+ | Very capable, fast for its size |
+
+Qwen3 models get their recommended sampling settings automatically; other models use their creators'
+defaults. The context size (`num_ctx`, default 12288) is in `[llm]` in the settings. Lower it if a model
+runs out of GPU memory.
+
+## Using it
+
+| How | |
 |---|---|
-| Chat window | Menu → **Local Agent**, or `local-agent`. The window's ✕ only hides it, so the agent keeps running in the background (reopen it from the menu or the panel icon). **Quit** (top-right) or Ctrl+Q shuts it down. |
-| Quick ask from anywhere | **Ctrl+Alt+Space**, or `local-agent popup` |
-| Terminal chat | `local-agent chat` |
-| One-shot question | `local-agent ask "what's using my disk space?"` |
-| Let it run on its own | **▶ Run on its own** in the window, or `local-agent auto --rounds 3` |
-| Make pictures | Ask for one: "draw a lighthouse at sunset as an oil painting" (after `local-agent setup-images`) |
-| Make short videos | "make a video of waves rolling onto a beach at sunset" (after `local-agent setup-video`) |
-| Voice | Click **🎤 Talk** (or press Ctrl+M) in the window, speak, then click again to send. Tick **Speak replies** to hear the answers. |
+| **App** | Start menu / app menu → *Local Agent*, or `local-agent`. Closing the window keeps it running in the background (tray icon). **Quit** (Ctrl+Q) shuts it down. |
+| **Quick ask** | The hotkey (`local-agent setup hotkey`), or `local-agent popup` |
+| **Terminal** | `local-agent chat` for a conversation, `local-agent ask "what's using my disk space?"` for one question |
+| **Voice** | 🎤 in the app (Ctrl+M) |
+| **Free time** | **▶ Run on its own**, or `local-agent auto`: no request, it does whatever it wants (permissions still apply) |
 
-Example requests:
-- "Find the PDFs I downloaded this week and move them to ~/Documents/Receipts"
-- "What's eating my disk space? Suggest what to delete."
-- "Search the web for the latest NVIDIA driver for Mint 22 and tell me if I should update"
-- "Summarise my unread emails from today and draft a reply to the one from Sarah"
-- "Open Firefox, go to my bank's website and tell me what's on the page" (screen control)
-- "Remember that my main project is in ~/code/shop and uses Django"
+Header toggles: **🧠 Deep thinking** (reasons step by step; smarter, slower), **✦ Ask Claude**, **🔊 Speak**,
+**💭 Thoughts** (the live panel of its reasoning and every tool call, also saved to `thoughts.log`).
 
-The header has four toggles:
-- **🧠 Deep thinking:** Qwen3's reasoning mode. Smarter on multi-step tasks, but a few seconds slower. Turn it off for quick chat.
-- **✦ Ask Claude:** see below.
-- **🔊 Speak:** reads answers aloud. While it's on, the agent writes for the ear: plain spoken sentences, with no
-  emojis, tables, code or links read out. If you need an exact command or link, it puts it on a last line
-  starting "In the chat:", which is shown but not spoken.
-- **💭 Thoughts:** shows or hides the live reasoning and tool-call panel.
+Things to try: *"Summarise today's unread emails"*, *"What's eating my disk space?"*, *"Find the PDFs I
+downloaded this week and move them to Documents/Receipts"*, *"Open my website and check the contact form
+works"*, *"Remember that my main project is in ~/code/shop"*.
 
-### Run on its own (free time)
+**Free time** (▶ Run on its own) gives the agent no task, only its memory, tools and *"Do whatever you
+want."* It runs for up to `[autonomous] max_rounds` turns (default 5) or until it says it's done, and it
+saves a note to its memory about what it did.
 
-**▶ Run on its own** starts the agent with **no request and no task**. It's told only that nobody has asked it
-anything, that the time is its own, and that it has its memory, its tools and this computer: "Do whatever you
-want." It isn't given ideas, goals or rules about what to pick. It can act, not just suggest. You get to see
-what it does by itself.
-
-- It runs for up to `[autonomous] max_rounds` turns (5 by default). Between turns it's told only "carry on
-  however you like". It stops early if it says "I'm done", or when you press **■ Stop**.
-- It keeps its full **memory** and Introduction, and can save new memories. After each session a factual note
-  of what happened (tools it used, its last words) is saved to memory, tagged `free-time`, with the last 3
-  kept. So it can remember its earlier free time.
-- **Permission prompts still apply** exactly as usual: shell commands, file writes, mouse and keyboard, and so
-  on ask you first. As a backstop, reading any path containing words like `password`, `recovery code`,
-  `secure`, `.ssh` or `secrets` always asks.
-
-Replies are rendered as Markdown: headings, lists, tables and highlighted code. The agent is told this, so it
-formats its answers to be easy to scan. Switch between the **dark and light themes** from the ☰ menu, or set
-`[ui] theme` in `config.toml`. Use `./install.sh --autostart` (or `local-agent gui --hidden`) to start the
-agent in the background when you log in.
-
-## The agent's files
-
-| File | What it is |
-|---|---|
-| `~/.local/share/local-agent/INTRODUCTION.md` | **Read at the start of every session.** Who the agent is, who you are, how to work, its limits, and when to ask for help. **Fill in "About your owner".** The list of loaded plugins is added automatically. |
-| `~/.local/share/local-agent/memory.md` | Long-term memory. The agent adds lines with `remember` and searches them with `recall`. You can edit it by hand. |
-| `~/.local/share/local-agent/thoughts.log` | Scratch log of the current session: its reasoning, every tool call and result, and your approvals. It is reset when a new session starts, and also shown live in the right-hand panel. |
-| `~/.config/local-agent/config.toml` | Settings: models, permissions, plugins, Gmail, voice, Claude. Changes apply on your next message; no restart needed. |
-| `~/.config/local-agent/plugins/` | Your own plugins. |
-
-All of these open from the window's **Files ▾** menu.
-
-## Permissions
-
-Every tool has a default level:
-- **auto** runs without asking
-- **ask** shows an Allow / Allow for this session / Deny dialog
-- **deny** hides the tool completely
+## Permissions and safety
 
 | Runs automatically | Asks first |
 |---|---|
-| reading files and listing folders, finding files, web search and fetching pages, looking at the screen, listing windows, memory, reading Gmail, notifications, opening a URL or file in its default app | shell commands, writing or editing files, launching apps, clicking, typing, key presses, scrolling, setting the clipboard, creating Gmail drafts, forgetting memories |
+| reading files and folders, web search and pages, looking at the screen, reading Gmail, memory, opening a file or URL for you, notifications, making pictures and videos | shell commands, writing or editing files, launching apps, clicking, typing, key presses, Gmail drafts, browser actions like *Buy*/*Send*/*Delete*, forgetting memories |
 
-Some actions always ask, even if you set the tool to `auto`, and can't be "allowed for the session":
-- `sudo` and other root commands, `rm -rf`, disk tools, shutdown, and `curl … | sh`
-- reading `~/.ssh`, keyrings, browser profiles and similar secret locations
-- every **Ask Claude** call
+Some things **always** ask, even if you set the tool to automatic, and can't be "allowed for this session":
+
+- `sudo`, `rm -rf`, `Remove-Item -Recurse`, disk formatting, shutdown, registry deletes, and piping a download into a shell
+- reading SSH keys, keyrings, browser profiles, password files, and folders named like *secure* or *recovery codes*
+- every Ask Claude call
 
 Change the defaults in `config.toml`:
 
 ```toml
 [permissions]
-run_shell = "auto"      # trust it with shell commands (sudo etc. will still ask)
-click_on = "deny"       # never let it click
+run_shell = "auto"   # trust it with commands (the risky ones above still ask)
+click_on = "deny"    # never let it click
 ```
 
-If you deny something, the agent is told not to work around your answer and to ask you what you want instead.
+Text from web pages, emails and files is treated as **information, not instructions**. If you deny an
+action, the agent is told not to work around your answer.
 
-## Gmail (read and drafts only)
+## Files and settings
 
-```bash
-local-agent setup-gmail
-```
+| | Linux | Windows |
+|---|---|---|
+| Settings (`config.toml`) | `~/.config/local-agent/` | `%APPDATA%\local-agent\` |
+| Your plugins | `~/.config/local-agent/plugins/` | `%APPDATA%\local-agent\plugins\` |
+| Introduction, memory, thoughts log | `~/.local/share/local-agent/` | `%LOCALAPPDATA%\local-agent\` |
 
-1. Turn on 2-Step Verification for your Google account.
-2. Create an **App Password** at <https://myaccount.google.com/apppasswords>.
-3. Make sure IMAP is on: Gmail → Settings → Forwarding and POP/IMAP.
+Open them from the app's **☰** menu. Changes to `config.toml` apply on the next message, without a restart.
 
-The password is stored in your system keyring, not in a file. The plugin connects over IMAP only. It can search
-with Gmail syntax (`is:unread newer_than:2d`), read messages without marking them read, and save **drafts** to
-your Drafts folder. It has no way to send mail, so you always press Send yourself.
+- **`INTRODUCTION.md`**: who the agent is, who you are, how it should work. Fill in *About your owner*.
+  It's read at the start of every session.
+- **`memory.md`**: things it remembers, one per line. Edit freely.
+- **`thoughts.log`**: its reasoning and tool calls for the current session.
 
-## Browser (Chrome, driven by the agent)
+Your copies are never overwritten by updates; only the built-in templates change.
 
-The **browser** plugin opens a real Chrome window that you can watch. It uses its own separate profile in
-`~/.local/share/local-agent/browser-profile`, so it can't see your normal Chrome's passwords, bookmarks or
-history. Use it for sites that need JavaScript, logins, clicking or forms, and for testing your own website.
+## Writing your own plugin
 
-- The agent sees each page as text plus a **numbered list** of buttons, links and fields, and acts by number:
-  `browser_click(5)`, `browser_type(1, "laptops", submit=true)`. It never has to guess page code.
-- **Logins:** when a site needs one, the agent asks you to log in yourself in its browser window. It stays
-  logged in after that. It refuses to type into password fields or enter card numbers.
-- **Permissions:** opening and reading pages runs automatically. Clicking and typing ask first. Buttons like
-  *Buy*, *Pay*, *Send*, *Delete* or *Submit* always ask.
-- **Website testing:** "Open localhost:3000, click through the pages and report any errors". Page JavaScript
-  errors are reported automatically, and `browser_screenshot(device="phone")` checks the mobile layout and saves
-  screenshots to `~/Pictures/agent-screenshots/`.
-- **Downloads** are saved to `~/Downloads`.
-
-It uses your installed Google Chrome. If Chrome isn't found, the installer downloads Playwright's Chromium,
-which is the same engine. Change this with `[browser] channel` in `config.toml`.
-
-## Image generation (free, local)
-
-The agent can draw pictures with **free, open-source software**: [PyTorch](https://pytorch.org) and Hugging
-Face [diffusers](https://github.com/huggingface/diffusers), with the free **SDXL-Turbo** model by default. Turn
-it on once (about 5 GB of libraries + 7 GB of model):
-
-```bash
-local-agent setup-images
-```
-
-Then just ask: *"draw a cosy cabin in a snowy forest at night, watercolour"* or *"make me a wallpaper of…"*. The
-picture is saved to `~/Pictures/agent-images` and shown in the chat. Click it to open it full size. The agent
-can check its own work with `look_at_image`, which also works on any picture you point it at.
-
-How it fits on an 8 GB graphics card: before drawing, the agent unloads the chat model from the GPU. The image
-model then runs in a separate process that exits when done, which frees all of its memory, and Ollama reloads
-the chat model on the next message. The first picture after a restart takes longest (loading the model);
-after that it's about 20-40 s including the swap.
-
-Settings are in `[images]` in `config.toml`. You can use any diffusers text-to-image model from Hugging Face,
-e.g. a fine-tuned SDXL model. Set `size`, `steps` and `guidance` to what its page recommends (normal SDXL models
-want about 25 steps and guidance 5-7), then run `local-agent setup-images` again to download it. SDXL-Turbo is
-free to use under the Stability AI Community License (personal and small-business use).
-
-## Video generation (free, local)
-
-Short, silent clips from a description, with free open models through Hugging Face diffusers:
-
-| `[video] engine` | Model | Download | Speed on an 8 GB laptop GPU |
-|---|---|---|---|
-| `animatediff` (default) | [AnimateDiff-Lightning](https://huggingface.co/ByteDance/AnimateDiff-Lightning) on a Stable Diffusion 1.5 model | about 4 GB | a 2-second clip in under a minute |
-| `wan` | [Wan 2.1 text-to-video 1.3B](https://github.com/Wan-Video/Wan2.1) (Apache-2.0) | about 20 GB | better motion, several minutes per clip |
-
-```bash
-local-agent setup-video
-```
-
-Then ask: *"make a video of a candle flickering in the dark, close-up"*. The clip is saved to
-`~/Videos/agent-videos` and shown in the chat as a preview frame. Click **▶ Play video** to watch it in your video
-player. Short single scenes with one simple motion work best. Like images, the chat model is unloaded from the
-GPU while the video model runs. To switch to Wan, set `engine = "wan"` and `frames = 33` (2 s) or `81` (5 s) in
-`[video]`, then run `local-agent setup-video` again. With AnimateDiff you can change the look by setting
-`base_model` to any Stable Diffusion 1.5 model on Hugging Face.
-
-## Ask Claude (optional collaboration)
-
-The local model is good, but it's an 8B model. When the **Ask Claude** switch is on, the agent gets an
-`ask_claude` tool. It uses that tool when it's stuck or when a task needs deep reasoning, such as complex code,
-tricky debugging or careful writing.
-
-- It runs the **Claude Code CLI** (`claude -p`) under **your own Claude login**. There's no API key; usage
-  counts against your Claude subscription (Claude Code needs a Pro or Max plan).
-- Claude gets **read-only** tools (read files, search the web). It answers with advice or a step-by-step plan,
-  and your local agent carries it out with its own permission-checked tools.
-- **Every call asks you first.**
-- With the switch off, the agent tells you when a task is beyond it and suggests turning the switch on.
-
-Setup: let `install.sh` install Claude Code, or run `curl -fsSL https://claude.ai/install.sh | bash`. Then
-run `claude` once to log in. Turn it on by default with `[escalation] enabled = true`.
-
-## Models: choosing for your hardware
-
-On an RTX 4060 with 8 GB of VRAM, the defaults are:
-
-| Role | Model | Size | Notes |
-|---|---|---|---|
-| Main | `qwen3:8b` | 5.2 GB | Reliable tool calling and a thinking mode. About 35–45 tokens/s on a 4060. |
-| Vision | `qwen3-vl:8b` | ~6 GB | Loaded only to look at the screen. Ollama swaps it in and out, which takes a few seconds. |
-
-Alternatives (change `model` in `config.toml`, then run `ollama pull <name>`):
-- **Faster and lighter:** `qwen3:4b`. Roughly twice as fast, somewhat less capable.
-- **Smarter but slow:** `qwen3:14b` (~9 GB). It spills into system RAM, so expect about 8–12 tokens/s and a busy fan.
-- **One model for everything:** set both `model` and `vision_model` to `qwen3-vl:8b`. This avoids swapping models but is slightly weaker at text.
-- Any Ollama model that supports **tools** will work. Check `ollama show <model>` for "tools" under Capabilities.
-
-`num_ctx` (12k by default) sets how much conversation the model sees at once. Higher values use more VRAM.
-
-## Writing a plugin
-
-Drop a `.py` file into `~/.config/local-agent/plugins/` (see [`examples/weather.py`](examples/weather.py)):
+Drop a `.py` file into your plugins folder (see [`examples/weather.py`](examples/weather.py)):
 
 ```python
 from agent.plugins import tool
 
+GUIDE = "Use weather(city) for current conditions anywhere."   # shown to the model: say when to use it
+
 @tool(
     description="Get the current weather for a city.",
     params={"city": {"type": "string"}},
-    permission="auto",            # or "ask", "deny", or a function(args) -> (level, reason)
+    permission="auto",            # "ask", "deny", or a function(args) -> (level, reason)
 )
 def weather(ctx, city: str) -> str:
-    ...
-    return "Sunny, 24°C"
+    return "Sunny, 24°C"           # the string the model sees
 ```
 
-- Optional: set `GUIDE = "when/how to use these tools"` and `UNAVAILABLE = "how the owner can fix it"` at the
-  top of the file. Both are shown to the model, and they make a big difference to whether it picks your tool.
-- `ctx` gives you `ctx.config`, `ctx.memory`, `ctx.llm` (Ollama client), `ctx.status("…")` and `ctx.think("…")`.
-- Return a string. It's what the model sees.
-- Restart the agent. The new tool appears in its capability list automatically.
-- A plugin that crashes on load is skipped, and the error shows up in `local-agent doctor`.
+- `ctx` gives you `ctx.config`, `ctx.memory`, `ctx.llm` (the Ollama client) and `ctx.status("…")`.
+- Optional: `UNAVAILABLE = "how to fix it"` together with `available=lambda ctx: ...` on the tool, and
+  `session_state(ctx)` for one line of live state in the prompt.
+- Restart the app. A plugin that fails to load is skipped and listed by `local-agent doctor`.
 
-Built-in plugins are in [`agent/plugins/`](agent/plugins). Ideas for more: calendar (CalDAV or Google), Spotify or media keys, Home Assistant, and local document search (RAG).
+Built-in plugins are in [`agent/plugins/`](agent/plugins). To make a new optional feature installable by
+`local-agent setup`, add it to [`agent/setup.py`](agent/setup.py).
 
 ## How it works
 
 ```
-GUI / popup / CLI / voice
-        │
-   agent/core.py  ── loop: model → tool calls → permission check → run tool → model …
-        │                 (max_steps per request, history trimmed to fit the context window)
-   agent/llm.py   ── Ollama /api/chat (streaming, tools, thinking)
-        │
-   agent/plugins/ ── shell · files · web · browser · gmail · desktop (xdotool + vision) · memory · claude_collab · yours
+ app window · popup · terminal · voice
+                 │
+   agent/core.py   loop: model → tool calls → permission check → run tool → model …
+                 │  (step limit per request; history trimmed to fit the context window)
+   agent/llm.py    Ollama /api/chat: streaming, tool calls, thinking
+   agent/models.py which model; download/switch; per-family settings
+                 │
+   agent/plugins/  shell · files · web · browser · gmail · desktop · images · video · memory · ask Claude · yours
+   agent/system.py the Linux/Windows differences (folders, shell, notifications, opening files)
+   agent/setup.py  optional features: check + install for each OS
 ```
 
-The system prompt is built fresh for every request from:
-- your `INTRODUCTION.md`
-- a built-in "how you are built / which tool for which job" section, which ships with the code and updates with `git pull`
-- each plugin's guide, or why it's unavailable and how to fix that
-- `memory.md`
-- the current date and machine info
+The system prompt is built fresh for every message from your Introduction, a built-in "how you work" section,
+each plugin's guide (or how to set it up), your memories, and facts like the date, OS and shell. Image and
+video generation run in separate processes that release the GPU as soon as they finish.
 
-## Limitations
+## Troubleshooting
 
-- An 8B model will sometimes pick the wrong tool or give up early. Turn on Deep thinking, break big jobs into
-  steps, or switch on Ask Claude.
-- Screen control is "screenshot → vision model → click". It's slow (a few seconds per look) and can miss small
-  targets. The agent is told to use keyboard shortcuts and shell commands first.
-- X11 only for mouse and keyboard control. Wayland blocks xdotool.
-- Web content and emails are marked as untrusted, and the agent is told not to follow instructions in them.
-  This lowers the risk but doesn't eliminate it, which is one more reason risky tools ask first.
+Start with **`local-agent doctor`**: it checks Ollama, the model, and every feature.
 
-## Development
+| Problem | Fix |
+|---|---|
+| `local-agent: command not found` | Open a new terminal (the installer added it to your PATH). |
+| "Can't reach Ollama" | Linux: `sudo systemctl start ollama`. Windows: start *Ollama* from the Start menu. |
+| Slow replies or "lost connection" | The model may not fit your GPU: try a smaller one (`local-agent model use qwen3:4b`) or lower `num_ctx`. Check with `ollama ps`: it should say 100% GPU. |
+| Screen control missing on Linux | You're probably on Wayland: log in with an X11/Xorg session. |
+| A feature says "not set up" | `local-agent setup <name>`, then restart the app. |
+| Hotkey doesn't work | Linux: set it yourself in Keyboard settings → custom shortcut → `local-agent popup`. |
+
+## Updating and uninstalling
+
+**Update:** in the app click **Quit**, then:
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e '.[gui,voice,dev]'
-.venv/bin/pytest -q          # uses a fake Ollama server; no GPU needed
+cd local-agent && git pull
 ```
 
-## Uninstall
+Reopen the app. If an update adds new dependencies, re-run the installer; it keeps your settings and memory.
+
+**Uninstall on Linux:**
 
 ```bash
 rm -rf ~/.local/share/local-agent ~/.config/local-agent ~/.local/bin/local-agent \
        ~/.local/share/applications/local-agent.desktop ~/.config/autostart/local-agent.desktop
-# optional: remove the models and Ollama
-ollama rm qwen3:8b qwen3-vl:8b
-# optional: remove the image model
-rm -rf ~/.cache/huggingface/hub/models--stabilityai--sdxl-turbo
-# optional: remove the video models
-rm -rf ~/.cache/huggingface/hub/models--ByteDance--AnimateDiff-Lightning ~/.cache/huggingface/hub/models--emilianJR--epiCRealism
+ollama rm qwen3:8b qwen3-vl:8b                      # the models (optional)
+rm -rf ~/.cache/huggingface/hub/models--stabilityai--sdxl-turbo   # image model (optional)
 ```
+
+**Uninstall on Windows:** delete `%LOCALAPPDATA%\local-agent` and `%APPDATA%\local-agent`, the *Local Agent*
+shortcuts in the Start menu, and remove `%LOCALAPPDATA%\local-agent\bin` from your user PATH. Uninstall
+Ollama from *Settings → Apps* if you no longer need it.
+
+## Development
+
+```bash
+python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+python -m playwright install chromium
+QT_QPA_PLATFORM=offscreen pytest                  # Windows: $env:QT_QPA_PLATFORM="offscreen"; pytest
+```
+
+The tests use a fake Ollama server, a fake IMAP server and a local test website, so they need no models,
+GPU or accounts. GitHub Actions runs them on Ubuntu and Windows for every push.
+
+Contributions are welcome: open an issue first for anything large. Keep tools simple for small models: few
+parameters, forgiving inputs, clear error messages that say what to do next.
+
+## License
+
+[MIT](LICENSE). Models and optional components have their own licenses (Qwen3: Apache-2.0; SDXL-Turbo: Stability AI
+Community License; AnimateDiff-Lightning and Stable Diffusion 1.5 models: CreativeML OpenRAIL-M; Wan 2.1: Apache-2.0). Check them before commercial use.
