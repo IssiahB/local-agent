@@ -196,6 +196,7 @@ def test_windows_finish_script_parses(monkeypatch, tmp_path):
     started = []
     monkeypatch.setattr(u.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
     u._windows_finish([tmp_path / "it's here"], "Python.Python.3.12")
+    monkeypatch.undo()   # real subprocess again for the check below
     script = started[0][started[0].index("-File") + 1]
     check = ("$e = $null; [System.Management.Automation.Language.Parser]::ParseFile('" + script.replace("'", "''")
              + "', [ref]$null, [ref]$e) | Out-Null; if ($e) { exit 1 }")
