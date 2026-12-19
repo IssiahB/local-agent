@@ -341,6 +341,9 @@ def _video_install(yes: bool) -> bool:
 
 
 # ---- app menu entry, hotkey, autostart
+_keep_app: list = []  # the Qt app made for painting the icon, kept alive for the rest of the process
+
+
 def _icon_file() -> Path:
     """The app icon as a file the desktop can use (.svg on Linux, .ico on Windows)."""
     from importlib import resources
@@ -358,7 +361,10 @@ def _icon_file() -> Path:
         from PySide6.QtCore import QBuffer, QByteArray
         from PySide6.QtGui import QGuiApplication, QImage, QPainter
         from PySide6.QtSvg import QSvgRenderer
-        app = QGuiApplication.instance() or QGuiApplication([])  # noqa: F841 - Qt needs an app to paint
+        if QGuiApplication.instance() is None:
+            # A full QApplication, so windows opened later in the same process still work.
+            from PySide6.QtWidgets import QApplication
+            _keep_app.append(QApplication([]))
         img = QImage(256, 256, QImage.Format_ARGB32)
         img.fill(0)
         painter = QPainter(img)

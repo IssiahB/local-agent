@@ -1,4 +1,5 @@
 """Plugins should turn the model's likely mistakes into helpful messages, not crashes."""
+import sys
 from pathlib import Path
 
 
@@ -14,8 +15,9 @@ def test_files_forgiving(make_agent, tmp_path, monkeypatch):
     # wrong folder name -> suggestion
     out = t["read_file"].func(agent.ctx, "~/Documnets/Invoice-March.txt")
     assert "Not found" in out and "Documents" in out
-    # wrong case -> suggestion
-    assert "Invoice-March.txt" in t["read_file"].func(agent.ctx, "~/Documents/invoice-march.txt")
+    # wrong case -> suggestion (Windows file names ignore case, so there it just opens the file)
+    wrong_case = t["read_file"].func(agent.ctx, "~/Documents/invoice-march.txt")
+    assert ("total 42" if sys.platform == "win32" else "Invoice-March.txt") in wrong_case
     # folder given to read_file -> listing
     assert "That's a folder" in t["read_file"].func(agent.ctx, "~/Documents")
     # plain word pattern
