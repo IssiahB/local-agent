@@ -110,7 +110,7 @@ TOOL_LABELS = {
     "look_at_screen": "Looked at the screen", "find_on_screen": "Looked at the screen", "click_on": "Clicked",
     "click": "Clicked", "type_text": "Typed", "press_keys": "Pressed keys", "scroll": "Scrolled",
     "list_windows": "Checked open windows", "focus_window": "Switched window", "clipboard": "Used the clipboard",
-    "ask_claude": "Asked Claude", "generate_image": "Made a picture", "look_at_image": "Looked at a picture",
+    "ask_claude": "Asked Claude", "generate_image": "Made a picture", "generate_video": "Made a video", "look_at_image": "Looked at a picture",
 }
 
 
@@ -123,7 +123,7 @@ def file_url(path: str) -> str:
 
 
 def render_transcript(items: list, p: dict, name: str, busy: bool) -> str:
-    """items: [role, text] where role is user | assistant | tool | error | note | image."""
+    """items: [role, text] where role is user | assistant | tool | error | note | image | video."""
     out = [f'<html><body style="color:{p["text"]};">']
     prev = None
     for i, (role, text) in enumerate(items):
@@ -150,6 +150,14 @@ def render_transcript(items: list, p: dict, name: str, busy: bool) -> str:
             out.append(f'<p style="margin-top:8px; margin-bottom:4px;"><a href="{url}">'
                        f'<img src="{url}" width="{IMAGE_WIDTH}"></a><br>'
                        f'<span style="color:{p["muted"]}; font-size:9pt;">{html.escape(Path(text).name)} · click to open</span></p>')
+        elif role == "video":
+            vid, _, preview = text.partition("\n")
+            url = file_url(vid)
+            thumb = (f'<img src="{file_url(preview)}" width="{IMAGE_WIDTH}"><br>' if preview and Path(preview).exists()
+                     else "")
+            out.append(f'<p style="margin-top:8px; margin-bottom:4px;"><a href="{url}">{thumb}'
+                       f'<span style="font-size:10pt;">▶ Play video</span></a>'
+                       f'<span style="color:{p["muted"]}; font-size:9pt;"> · {html.escape(Path(vid).name)}</span></p>')
         elif role == "note":
             out.append(f'<p align="center" style="margin-top:20px; margin-bottom:4px; color:{p["muted"]}; font-size:9.5pt;">'
                        f'<span style="background-color:{p["surface2"]};">&nbsp;▶ {html.escape(text)}&nbsp;</span></p>')

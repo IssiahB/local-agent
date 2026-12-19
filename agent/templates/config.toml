@@ -32,6 +32,17 @@ guidance = 0.0            # SDXL-Turbo uses 0; normal SDXL models want 5-7 (and 
 folder = "~/Pictures/agent-images"
 timeout = 900             # seconds; the first picture after a restart is the slowest
 
+[video]
+# Short clips with free, open models (install with: local-agent setup-video).
+# engine = "animatediff": AnimateDiff-Lightning, ~4 GB, fast, fits 8 GB GPUs (default)
+# engine = "wan": Wan 2.1 1.3B, better quality, ~20 GB download, several minutes per clip
+engine = "animatediff"
+frames = 16               # animatediff: 16 is best (2 s at 8 fps); wan: 33 = 2 s, 81 = 5 s
+# fps = 8
+# base_model = "emilianJR/epiCRealism"   # animatediff: any Stable Diffusion 1.5 model (style of the video)
+folder = "~/Videos/agent-videos"
+timeout = 1800            # seconds
+
 [permissions]
 # Per-tool override: "auto" (no prompt), "ask" (confirm each time), "deny" (disabled).
 # Defaults are set by each plugin; uncomment to override.

@@ -161,6 +161,15 @@ if ! "$VENV/bin/python" -c "import diffusers, torch" 2>/dev/null; then
   fi
 fi
 
+if ! "$VENV/bin/python" -c "import diffusers, imageio" 2>/dev/null; then
+  echo
+  echo "Optional: free local video clips (AnimateDiff-Lightning, about 4 GB more)."
+  read -rp "Install video generation now? [y/N] " a
+  if [[ "${a,,}" == y* ]]; then
+    "$VENV/bin/local-agent" setup-video --yes || warn "Video setup failed; retry later with: local-agent setup-video"
+  fi
+fi
+
 # ---------------------------------------------------------------- Claude Code (optional)
 if ! command -v claude >/dev/null; then
   echo

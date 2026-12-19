@@ -166,7 +166,7 @@ def test_screen_locate_coordinate_mapping(make_agent, monkeypatch):
 
 def test_speakable_text():
     from agent.voice import _speakable
-    assert _speakable("**Hi** see https://x.y/z\n```py\ncode\n```") == "Hi see a link (code omitted)"
+    assert _speakable("**Hi** see https://x.y/z\n```py\ncode\n```") == "Hi see a link. The code is in the chat."
 
 
 def test_gmail_appears_after_setup_while_running(make_agent, fake_ollama, monkeypatch):

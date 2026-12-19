@@ -84,6 +84,32 @@ def cmd_setup_images(args) -> int:
     return code
 
 
+VIDEO_PACKAGES = IMAGE_PACKAGES + ["diffusers>=0.33", "imageio>=2.34", "imageio-ffmpeg>=0.5", "ftfy>=6.1"]
+
+
+def cmd_setup_video(args) -> int:
+    """Install the video libraries into the app's venv and download the video model once."""
+    import subprocess
+    from .config import Config
+    conf = Config()
+    engine = conf.get("video.engine", "animatediff")
+    size = "about 20 GB (Wan 2.1)" if engine == "wan" else "about 4 GB (AnimateDiff-Lightning + a Stable Diffusion 1.5 model)"
+    print("Video generation uses free, open-source software (PyTorch + Hugging Face diffusers).")
+    print(f"Download: about 5 GB of libraries (shared with image generation) + {size}.\n")
+    if not args.yes and input("Continue? [y/N] ").strip().lower()[:1] != "y":
+        return 1
+    if subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", *VIDEO_PACKAGES]) != 0:
+        print("\n✘ Installing the libraries failed (see above). Check your internet and disk space.")
+        return 1
+    cmd = [sys.executable, "-m", "agent.videogen", "--download", "--engine", engine]
+    if conf.get("video.base_model"):
+        cmd += ["--base-model", conf.get("video.base_model")]
+    code = subprocess.call(cmd)
+    print("\n✔ Video generation is ready. Restart the app (Quit, then reopen) to use it." if code == 0 else
+          "\n✘ The model download failed (see above). Run this command again to retry.")
+    return code
+
+
 def cmd_doctor(args) -> int:
     from .core import Agent
     from .llm import LLMError
@@ -131,6 +157,8 @@ def cmd_doctor(args) -> int:
           chrome or pw_chromium, "install Google Chrome, or: ~/.local/share/local-agent/venv/bin/playwright install chromium")
     from .plugins.images import _installed
     check("image generation (optional)", _installed(), "local-agent setup-images")
+    from .plugins.video import _installed as _video_installed
+    check("video generation (optional)", _video_installed(), "local-agent setup-video")
     from .plugins.gmail import _password
     addr = conf.get("gmail.address")
     check("Gmail configured", addr and _password(addr), "local-agent setup-gmail")
@@ -198,6 +226,8 @@ def main(argv=None) -> int:
     sub.add_parser("setup-gmail", help="connect your Gmail (read + drafts)")
     si = sub.add_parser("setup-images", help="install free image generation (about 12 GB)")
     si.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+    sv = sub.add_parser("setup-video", help="install free video generation")
+    sv.add_argument("--yes", action="store_true", help="don't ask for confirmation")
     args = p.parse_args(argv)
     if args.cmd in (None, "gui"):
         from .ui.main_window import run_gui
@@ -206,7 +236,7 @@ def main(argv=None) -> int:
         from .ui.popup import run_popup
         return run_popup()
     return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup-gmail": cmd_setup_gmail,
-            "setup-images": cmd_setup_images}[args.cmd](args)
+            "setup-images": cmd_setup_images, "setup-video": cmd_setup_video}[args.cmd](args)
 
 
 if __name__ == "__main__":

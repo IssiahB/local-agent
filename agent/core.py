@@ -31,7 +31,7 @@ AUTONOMOUS_DONE = ("i'm done", "i am done")
 
 class Hooks(Protocol):
     def on_event(self, kind: str, data: Any) -> None:
-        """kind: token | thinking | tool_start | tool_end | status | error | image | done"""
+        """kind: token | thinking | tool_start | tool_end | status | error | image | video | done"""
 
     def approve(self, tool: str, args: dict, reason: str) -> str:
         """Return "yes", "always" (for the rest of this session) or "no"."""
@@ -51,6 +51,8 @@ class ConsoleHooks:
             print(f"\n[error] {data}", flush=True)
         elif kind == "image":
             print(f"    🖼  picture saved: {data}", flush=True)
+        elif kind == "video":
+            print(f"    🎞  video saved: {data['video']}", flush=True)
 
     def approve(self, tool, args, reason):
         print(f"\n⚠  Permission needed: {tool}({json.dumps(args, ensure_ascii=False)[:500]})")

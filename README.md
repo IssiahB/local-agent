@@ -52,6 +52,7 @@ or run `sudo apt clean` first.
 | One-shot question | `local-agent ask "what's using my disk space?"` |
 | Let it run on its own | **▶ Run on its own** in the window, or `local-agent auto --rounds 3` |
 | Make pictures | Ask for one: "draw a lighthouse at sunset as an oil painting" (after `local-agent setup-images`) |
+| Make short videos | "make a video of waves rolling onto a beach at sunset" (after `local-agent setup-video`) |
 | Voice | Click **🎤 Talk** (or press Ctrl+M) in the window, speak, then click again to send. Tick **Speak replies** to hear the answers. |
 
 Example requests:
@@ -65,7 +66,9 @@ Example requests:
 The header has four toggles:
 - **🧠 Deep thinking:** Qwen3's reasoning mode. Smarter on multi-step tasks, but a few seconds slower. Turn it off for quick chat.
 - **✦ Ask Claude:** see below.
-- **🔊 Speak:** reads answers aloud.
+- **🔊 Speak:** reads answers aloud. While it's on, the agent writes for the ear: plain spoken sentences, with no
+  emojis, tables, code or links read out. If you need an exact command or link, it puts it on a last line
+  starting "In the chat:", which is shown but not spoken.
 - **💭 Thoughts:** shows or hides the live reasoning and tool-call panel.
 
 ### Run on its own (free time)
@@ -185,6 +188,26 @@ e.g. a fine-tuned SDXL model. Set `size`, `steps` and `guidance` to what its pag
 want about 25 steps and guidance 5-7), then run `local-agent setup-images` again to download it. SDXL-Turbo is
 free to use under the Stability AI Community License (personal and small-business use).
 
+## Video generation (free, local)
+
+Short, silent clips from a description, with free open models through Hugging Face diffusers:
+
+| `[video] engine` | Model | Download | Speed on an 8 GB laptop GPU |
+|---|---|---|---|
+| `animatediff` (default) | [AnimateDiff-Lightning](https://huggingface.co/ByteDance/AnimateDiff-Lightning) on a Stable Diffusion 1.5 model | about 4 GB | a 2-second clip in under a minute |
+| `wan` | [Wan 2.1 text-to-video 1.3B](https://github.com/Wan-Video/Wan2.1) (Apache-2.0) | about 20 GB | better motion, several minutes per clip |
+
+```bash
+local-agent setup-video
+```
+
+Then ask: *"make a video of a candle flickering in the dark, close-up"*. The clip is saved to
+`~/Videos/agent-videos` and shown in the chat as a preview frame. Click **▶ Play video** to watch it in your video
+player. Short single scenes with one simple motion work best. Like images, the chat model is unloaded from the
+GPU while the video model runs. To switch to Wan, set `engine = "wan"` and `frames = 33` (2 s) or `81` (5 s) in
+`[video]`, then run `local-agent setup-video` again. With AnimateDiff you can change the look by setting
+`base_model` to any Stable Diffusion 1.5 model on Hugging Face.
+
 ## Ask Claude (optional collaboration)
 
 The local model is good, but it's an 8B model. When the **Ask Claude** switch is on, the agent gets an
@@ -289,4 +312,6 @@ rm -rf ~/.local/share/local-agent ~/.config/local-agent ~/.local/bin/local-agent
 ollama rm qwen3:8b qwen3-vl:8b
 # optional: remove the image model
 rm -rf ~/.cache/huggingface/hub/models--stabilityai--sdxl-turbo
+# optional: remove the video models
+rm -rf ~/.cache/huggingface/hub/models--ByteDance--AnimateDiff-Lightning ~/.cache/huggingface/hub/models--emilianJR--epiCRealism
 ```

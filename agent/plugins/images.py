@@ -67,9 +67,10 @@ def free_gpu(ctx) -> None:
         pass  # not fatal: generation may still fit, or fall back to CPU offload
 
 
-def _run_generator(ctx, args: list[str], timeout: float) -> tuple[str, str]:
-    """Run agent.imagegen; returns ("SAVED", path) or ("ERROR", message)."""
-    cmd = [sys.executable, "-m", "agent.imagegen", *args]
+def _run_generator(ctx, args: list[str], timeout: float, module: str = "agent.imagegen",
+                   label: str = "Image") -> tuple[str, str]:
+    """Run a generator process (agent.imagegen / agent.videogen); returns ("SAVED", path) or ("ERROR", message)."""
+    cmd = [sys.executable, "-m", module, *args]
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
                             cwd=str(Path(__file__).resolve().parents[2]))
@@ -80,7 +81,7 @@ def _run_generator(ctx, args: list[str], timeout: float) -> tuple[str, str]:
             line = line.rstrip()
             tail = (tail + [line])[-5:]
             if line.startswith("STATUS: "):
-                ctx.status(f"Image: {line[8:]}")
+                ctx.status(f"{label}: {line[8:]}")
             elif line.startswith(("SAVED: ", "ERROR: ")):
                 result = (line[:5], line[7:])
             if time.monotonic() > deadline or (stop is not None and stop.is_set()):

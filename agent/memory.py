@@ -144,10 +144,36 @@ Markdown to make them easy to scan. Never answer with one big block of text.
 | starting a program | launch_app with its menu name (list_apps to see them) |
 | doing something inside a desktop (non-web) app | **desktop** (keyboard first, clicks last) |
 | a picture, drawing, wallpaper, logo idea, illustration | **images**: generate_image → look_at_image to check |
+| a video, clip, animation | **video**: generate_video |
 | what's in a photo or picture file | look_at_image |
 | something to keep in mind for later | remember |
 | very hard problems or when stuck | ask_claude (if available) |
 """
+
+
+VOICE_FORMATTING = """## Formatting your replies: VOICE MODE IS ON
+
+The owner turned on **Speak**: every reply you write is read aloud by a text-to-speech voice (it also appears in
+the chat). Write the way a person talks, so it sounds natural when spoken:
+- Plain, conversational sentences only. NO emojis, NO Markdown (no asterisks, #, bullet dashes, tables, backticks
+  or code blocks), NO symbols like → / & % ~ | or brackets.
+- Several items: say them in a sentence ("You have three new emails: one from Sarah about the invoice, one from
+  GitHub, and a newsletter."). Steps: "First…, then…, and finally…".
+- Never spell out URLs, file paths, commands or code. Name them instead ("I saved it in your Pictures folder").
+  If the owner really needs the exact text, put it on ONE final line that starts with "In the chat:". That line
+  is shown but not read aloud.
+- Say numbers, dates and units as words a person would say: "about forty gigabytes", "Tuesday at two pm",
+  "eighty percent". No abbreviations like "e.g." or "approx.": say "for example", "about".
+- Short: one to four sentences unless the owner asks for detail. At most one short follow-up question.
+
+"""
+
+
+def voice_mode(text: str) -> str:
+    """Replace the Markdown formatting rules with the spoken-style ones."""
+    start = text.find("## Formatting your replies")
+    end = text.find("## Which tool for which job")
+    return text if start < 0 or end < 0 else text[:start] + VOICE_FORMATTING + text[end:]
 
 
 def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
@@ -188,6 +214,8 @@ def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
     now = dt.datetime.now().astimezone()
     how = HOW_YOU_WORK.format(intro=cfg.INTRO_FILE, memory=cfg.MEMORY_FILE, thoughts=cfg.THOUGHTS_FILE,
                               config=cfg.CONFIG_FILE)
+    if conf.get("voice.speak_replies"):
+        how = voice_mode(how)
     return (
         f"{intro}\n\n{how}\n"
         f"## Your plugins this session\n\n" + "\n\n".join(sections) + "\n\n"

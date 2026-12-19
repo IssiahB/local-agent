@@ -121,7 +121,9 @@ class MainWindow(QMainWindow):
         self.claude_cb = toggle("✦ Ask Claude", bool(conf.get("escalation.enabled")),
                                 "Let the agent ask Claude (your account) for help with hard tasks. Asks you each time.")
         self.claude_cb.toggled.connect(self._toggle_claude)
-        self.speak_cb = toggle("🔊 Speak", bool(conf.get("voice.speak_replies")), "Read replies aloud")
+        self.speak_cb = toggle("🔊 Speak", bool(conf.get("voice.speak_replies")),
+                               "Read replies aloud. The agent then writes in plain spoken sentences (no emojis or tables).")
+        self.speak_cb.toggled.connect(lambda v: conf.set("voice.speak_replies", v))
         self.thoughts_btn = toggle("💭 Thoughts", bool(conf.get("ui.show_thoughts", True)), "Show the live thoughts panel")
         for b in (self.think_cb, self.claude_cb, self.speak_cb, self.thoughts_btn):
             hl.addWidget(b)
@@ -397,6 +399,12 @@ class MainWindow(QMainWindow):
                 self.transcript.pop()
             self.transcript.append(["image", str(data)])
             self._thought(f"   🖼 {data}\n", "result")
+            self._dirty = True
+        elif kind == "video":
+            if self.transcript and self.transcript[-1][0] == "assistant" and not self.transcript[-1][1].strip():
+                self.transcript.pop()
+            self.transcript.append(["video", f"{data['video']}\n{data.get('preview', '')}"])
+            self._thought(f"   🎞 {data['video']}\n", "result")
             self._dirty = True
         elif kind == "status":
             self.set_status(str(data), "busy")

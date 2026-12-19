@@ -56,11 +56,47 @@ class Transcriber:
             return " ".join(s.text.strip() for s in segments).strip()
 
 
+_SYMBOLS = {"&": " and ", "%": " percent", "→": " to ", "->": " to ", "=>": " to ", "≈": " about ",
+            "+": " plus ", "°C": " degrees Celsius", "°F": " degrees Fahrenheit", "°": " degrees", "€": " euros ",
+            "£": " pounds ", "e.g.": "for example", "i.e.": "that is", "etc.": "and so on", "approx.": "about",
+            "vs.": "versus", " / ": " or "}
+
+
 def _speakable(text: str) -> str:
-    text = re.sub(r"```.*?```", " (code omitted) ", text, flags=re.S)
-    text = re.sub(r"[*_#`>|]", "", text)
-    text = re.sub(r"https?://\S+", "a link", text)
-    return " ".join(text.split())[:1500]
+    """Turn a chat reply into something a voice can read: no emojis, Markdown, code, links or symbol noise."""
+    text = re.sub(r"(?im)^\s*in the chat:.*$", "", text)                 # shown, not spoken
+    text = re.sub(r"```.*?```", "\nThe code is in the chat.\n", text, flags=re.S)  # code blocks
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)                 # [text](url) -> text
+    text = re.sub(r"https?://\S+|www\.\S+", "a link", text)
+    text = re.sub(r"(?<![\w/])~?/[\w.\-/]*[\w/]", " a file path ", text)    # /home/x/y.png, ~/Pictures
+    lines = []
+    for line in text.splitlines():
+        if re.fullmatch(r"\s*\|?[\s:\-|]+\|?\s*", line) and "-" in line:   # table separator row
+            continue
+        line = re.sub(r"^\s*(#{1,6}|>|[-*+•]|\d+[.)])\s+", "", line)        # headings, quotes, list markers
+        line = ", ".join(c.strip() for c in line.strip().strip("|").split("|"))   # table cells
+        line = re.sub(r"[*_`#]", "", line)
+        line = "".join(ch for ch in line if not _is_emoji(ch))
+        for sym, word in sorted(_SYMBOLS.items(), key=lambda kv: -len(kv[0])):
+            line = line.replace(sym, word)
+        line = re.sub(r"[\[\]{}<>^~\\]", " ", line)
+        line = " ".join(line.split()).strip(" ,—-")
+        if line:
+            lines.append(line if line[-1] in ".!?:;," else line + ".")
+    s = " ".join(lines)
+    s = re.sub(r"\s+([,.!?])", r"\1", s)
+    s = re.sub(r"([,.!?:;])[,.]+", r"\1", s)
+    return s[:1500]
+
+
+def _is_emoji(ch: str) -> bool:
+    cp = ord(ch)
+    if cp in (0x200D, 0xFE0F, 0xFE0E, 0x20E3):  # joiners and variation selectors
+        return True
+    if 0x1F000 <= cp <= 0x1FAFF or 0x2600 <= cp <= 0x27BF or 0x2B00 <= cp <= 0x2BFF or 0x1F1E6 <= cp <= 0x1F1FF:
+        return True
+    import unicodedata
+    return unicodedata.category(ch) == "So"
 
 
 class Speaker:
