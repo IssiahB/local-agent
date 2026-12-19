@@ -127,7 +127,7 @@ class MainWindow(QMainWindow):
             hl.addWidget(b)
         hl.addSpacing(10)
         self.auto_btn = QPushButton("▶ Run on its own", clicked=self.run_autonomous)
-        self.auto_btn.setToolTip("Let the agent choose useful tasks by itself, without a request.\n"
+        self.auto_btn.setToolTip("Give the agent free time: no request, it does whatever it wants.\n"
                                  "It still asks permission for anything risky. Stop ends it.")
         hl.addWidget(self.auto_btn)
         new_btn = QPushButton("New chat", clicked=self.new_chat)
@@ -329,12 +329,12 @@ class MainWindow(QMainWindow):
         self.worker.start()
 
     def _auto_round(self, i: int, n: int, label: str):
-        text = f"Running on its own · {label}" if i <= 1 and label != "Wrap-up" else label
+        text = f"Running on its own · {label}" if i <= 1 else label
         tb = self.thoughts.verticalScrollBar()
         tb.setValue(tb.maximum())
-        if i > 1 or label == "Wrap-up":
+        if i > 1:
             self._thought_done()
-        self._thought_header(f"[Autonomous] {label}")
+        self._thought_header(f"[Free time] {label}")
         self.transcript += [["note", text], ["assistant", ""]]
         self._dirty = True
 
@@ -391,6 +391,12 @@ class MainWindow(QMainWindow):
             r = " ".join(data["result"].split())
             self._thought(f"   ← {r[:300]}{'…' if len(r) > 300 else ''}\n", "result")
             self.transcript.append(["assistant", ""])
+            self._dirty = True
+        elif kind == "image":
+            if self.transcript and self.transcript[-1][0] == "assistant" and not self.transcript[-1][1].strip():
+                self.transcript.pop()
+            self.transcript.append(["image", str(data)])
+            self._thought(f"   🖼 {data}\n", "result")
             self._dirty = True
         elif kind == "status":
             self.set_status(str(data), "busy")

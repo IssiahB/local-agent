@@ -307,43 +307,41 @@ def test_ollama_drop_is_retried(make_agent, fake_ollama, monkeypatch):
     assert not [e for e in hooks.events if e[0] == "error"]
 
 
-def test_autonomous_rounds_memory_and_stop(make_agent, fake_ollama):
+def test_free_time_keeps_memory_and_gives_no_task(make_agent, fake_ollama):
     agent, _ = make_agent()
     agent.memory.add("Owner's GitHub username is IssiahB")
     fake_ollama.replies += [
-        {"content": "**Disk check** You have 40 GB free."},
-        {"content": "**Email check** Two unread, nothing urgent."},
-        {"content": "Nothing more to do. Checked disk and email."},
-        {"content": "- Disk: fine\n- Email: fine"},
+        {"tool_calls": [("list_dir", {"path": "~"})]},
+        {"content": "I looked around the home folder. Interesting."},
+        {"content": "I wrote a little poem in my head. I'm done."},
     ]
-    rounds = []
-    answers = agent.autonomous(5, on_round=lambda i, n, label: rounds.append(label))
-    assert rounds == ["Round 1 of 5", "Round 2 of 5", "Round 3 of 5", "Wrap-up"]
-    assert len(answers) == 4
+    turns = []
+    answers = agent.autonomous(5, on_round=lambda i, n, label: turns.append(label))
+    assert turns == ["Turn 1 of 5", "Turn 2 of 5"] and len(answers) == 2   # it chose to stop
     first = fake_ollama.requests[0]
-    system = first["messages"][0]["content"]
-    assert "IssiahB" in system                                     # memory is in the prompt
-    assert "Autonomous mode" in first["messages"][-1]["content"]
+    assert "IssiahB" in first["messages"][0]["content"]                    # memory is in the prompt
+    kickoff = first["messages"][-1]["content"]
+    assert "Do whatever you want" in kickoff
+    for steering in ("useful", "task", "suggest", "report", "Ideas"):      # no task, no steering
+        assert steering not in kickoff
     assert any(t["function"]["name"] == "remember" for t in first.get("tools", []))
-    assert not fake_ollama.requests[-1].get("tools")              # wrap-up uses no tools
-    notes = [e for e in agent.memory.entries() if " autonomous] " in e]
-    assert len(notes) == 1 and "Disk check" in notes[0] and "Email check" in notes[0]
-    assert any("IssiahB" in e for e in agent.memory.entries())     # existing memories untouched
+    notes = [e for e in agent.memory.entries() if " free-time] " in e]
+    assert len(notes) == 1 and "list_dir" in notes[0] and "I'm done" in notes[0]
+    assert any("IssiahB" in e for e in agent.memory.entries())             # other memories untouched
 
     # the journal keeps only the last 3 sessions
     for k in range(4):
-        fake_ollama.replies += [{"content": f"**Task {k}** done"}]
-        agent.autonomous(1)
-    notes = [e for e in agent.memory.entries() if " autonomous] " in e]
-    assert len(notes) == 3 and "Task 3" in notes[-1]
+        fake_ollama.replies += [{"content": f"Session {k}. I'm done"}]
+        agent.autonomous(3)
+    notes = [e for e in agent.memory.entries() if " free-time] " in e]
+    assert len(notes) == 3 and "Session 3" in notes[-1]
 
-    # Stop ends the whole run, not just the current round
-    def stop_after_first(i, n, label):
+    # Stop ends the whole run, not just the current turn
+    def stop_before_second(i, n, label):
         if i == 2:
             agent.stop()
-    fake_ollama.replies += [{"content": "**One** done"}, {"content": "**Two** done"}]
-    answers = agent.autonomous(4, on_round=stop_after_first)
-    assert len(answers) == 1
+    fake_ollama.replies += [{"content": "one"}, {"content": "two"}]
+    assert len(agent.autonomous(4, on_round=stop_before_second)) == 1
 
 
 def test_private_paths_always_ask():

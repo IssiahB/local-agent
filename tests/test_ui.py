@@ -98,8 +98,18 @@ def test_run_on_its_own_button(make_agent, fake_ollama):
         time.sleep(0.02)
     app.processEvents()
     notes = [x[1] for x in w.transcript if x[0] == "note"]
-    assert notes == ["Running on its own · Round 1 of 2", "Round 2 of 2", "Wrap-up"]
+    assert notes == ["Running on its own · Turn 1 of 2", "Turn 2 of 2"]
     assert w.auto_btn.isEnabled() and not w.stop_btn.isEnabled()
-    assert "[Autonomous] Round 2 of 2" in w.thoughts.toPlainText()
-    assert "▶ Round 2 of 2" in render_transcript(w.transcript, PALETTES["dark"], "Atlas", False)
+    assert "[Free time] Turn 2 of 2" in w.thoughts.toPlainText()
+    assert "▶ Turn 2 of 2" in render_transcript(w.transcript, PALETTES["dark"], "Atlas", False)
     assert "Autonomous mode" not in render_transcript(w.transcript, PALETTES["dark"], "Atlas", False)
+
+
+def test_generated_image_shows_in_chat(tmp_path):
+    from PIL import Image
+    from agent.ui.theme import render_transcript, PALETTES
+    pic = tmp_path / "my fox.png"
+    Image.new("RGB", (8, 8)).save(pic)
+    html = render_transcript([["user", "draw a fox"], ["tool", "generate_image"], ["image", str(pic)],
+                              ["assistant", "Here it is."]], PALETTES["dark"], "Atlas", False)
+    assert '<img src="file://' in html and "my%20fox.png" in html and "Made a picture" in html

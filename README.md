@@ -51,6 +51,7 @@ or run `sudo apt clean` first.
 | Terminal chat | `local-agent chat` |
 | One-shot question | `local-agent ask "what's using my disk space?"` |
 | Let it run on its own | **▶ Run on its own** in the window, or `local-agent auto --rounds 3` |
+| Make pictures | Ask for one: "draw a lighthouse at sunset as an oil painting" (after `local-agent setup-images`) |
 | Voice | Click **🎤 Talk** (or press Ctrl+M) in the window, speak, then click again to send. Tick **Speak replies** to hear the answers. |
 
 Example requests:
@@ -67,20 +68,21 @@ The header has four toggles:
 - **🔊 Speak:** reads answers aloud.
 - **💭 Thoughts:** shows or hides the live reasoning and tool-call panel.
 
-### Run on its own (autonomous mode)
+### Run on its own (free time)
 
-**▶ Run on its own** starts the agent with no request. It works in rounds. In each round it picks one useful
-task, based on the Introduction, its memories and what it can see on your computer and accounts. It does the
-task and reports back under a bold title. It stops when it runs out of ideas, after `[autonomous] max_rounds`
-rounds (5 by default) or when you press **■ Stop**, and ends with a short wrap-up.
+**▶ Run on its own** starts the agent with **no request and no task**. It's told only that nobody has asked it
+anything, that the time is its own, and that it has its memory, its tools and this computer: "Do whatever you
+want." It isn't given ideas, goals or rules about what to pick. It can act, not just suggest. You get to see
+what it does by itself.
 
-- It keeps its full **memory**. Memories guide what it chooses, and it can save new facts. After each
-  autonomous session it also saves a one-line note of what it did (tagged `autonomous`, last 3 kept), so the
-  next session builds on it instead of repeating itself.
-- **Permissions still apply:** you'll get the same prompts as usual. Deny one and it moves on to something else.
-- It's told to look and report rather than change things: it suggests sending, deleting, installing or changing
-  settings instead of doing them. It's also told to stay out of private areas. As a backstop, reading any path
-  that contains words like `password`, `recovery code`, `secure`, `.ssh` or `secrets` always asks first.
+- It runs for up to `[autonomous] max_rounds` turns (5 by default). Between turns it's told only "carry on
+  however you like". It stops early if it says "I'm done", or when you press **■ Stop**.
+- It keeps its full **memory** and Introduction, and can save new memories. After each session a factual note
+  of what happened (tools it used, its last words) is saved to memory, tagged `free-time`, with the last 3
+  kept. So it can remember its earlier free time.
+- **Permission prompts still apply** exactly as usual: shell commands, file writes, mouse and keyboard, and so
+  on ask you first. As a backstop, reading any path containing words like `password`, `recovery code`,
+  `secure`, `.ssh` or `secrets` always asks.
 
 Replies are rendered as Markdown: headings, lists, tables and highlighted code. The agent is told this, so it
 formats its answers to be easy to scan. Switch between the **dark and light themes** from the ☰ menu, or set
@@ -158,6 +160,30 @@ history. Use it for sites that need JavaScript, logins, clicking or forms, and f
 
 It uses your installed Google Chrome. If Chrome isn't found, the installer downloads Playwright's Chromium,
 which is the same engine. Change this with `[browser] channel` in `config.toml`.
+
+## Image generation (free, local)
+
+The agent can draw pictures with **free, open-source software**: [PyTorch](https://pytorch.org) and Hugging
+Face [diffusers](https://github.com/huggingface/diffusers), with the free **SDXL-Turbo** model by default. Turn
+it on once (about 5 GB of libraries + 7 GB of model):
+
+```bash
+local-agent setup-images
+```
+
+Then just ask: *"draw a cosy cabin in a snowy forest at night, watercolour"* or *"make me a wallpaper of…"*. The
+picture is saved to `~/Pictures/agent-images` and shown in the chat. Click it to open it full size. The agent
+can check its own work with `look_at_image`, which also works on any picture you point it at.
+
+How it fits on an 8 GB graphics card: before drawing, the agent unloads the chat model from the GPU. The image
+model then runs in a separate process that exits when done, which frees all of its memory, and Ollama reloads
+the chat model on the next message. The first picture after a restart takes longest (loading the model);
+after that it's about 20-40 s including the swap.
+
+Settings are in `[images]` in `config.toml`. You can use any diffusers text-to-image model from Hugging Face,
+e.g. a fine-tuned SDXL model. Set `size`, `steps` and `guidance` to what its page recommends (normal SDXL models
+want about 25 steps and guidance 5-7), then run `local-agent setup-images` again to download it. SDXL-Turbo is
+free to use under the Stability AI Community License (personal and small-business use).
 
 ## Ask Claude (optional collaboration)
 
@@ -261,4 +287,6 @@ rm -rf ~/.local/share/local-agent ~/.config/local-agent ~/.local/bin/local-agent
        ~/.local/share/applications/local-agent.desktop ~/.config/autostart/local-agent.desktop
 # optional: remove the models and Ollama
 ollama rm qwen3:8b qwen3-vl:8b
+# optional: remove the image model
+rm -rf ~/.cache/huggingface/hub/models--stabilityai--sdxl-turbo
 ```

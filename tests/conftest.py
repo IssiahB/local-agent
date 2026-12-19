@@ -9,7 +9,7 @@ class FakeOllama:
     """Scripted stand-in for Ollama's /api/chat. Each queued reply is a dict(content=..., tool_calls=[...])."""
 
     def __init__(self):
-        self.replies, self.requests = [], []
+        self.replies, self.requests, self.gets, self.other_posts = [], [], [], []
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -17,6 +17,7 @@ class FakeOllama:
                 pass
 
             def do_GET(self):
+                fake.gets.append(self.path)
                 body = json.dumps({"models": [{"name": "qwen3:8b"}, {"name": "qwen3-vl:8b"}]}).encode()
                 self.send_response(200)
                 self.end_headers()
@@ -24,6 +25,12 @@ class FakeOllama:
 
             def do_POST(self):
                 req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path != "/api/chat":  # e.g. unloading a model: not a chat turn
+                    fake.other_posts.append((self.path, req))
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"{}")
+                    return
                 fake.requests.append(req)
                 r = fake.replies.pop(0) if fake.replies else {"content": "ok"}
                 self.send_response(200)

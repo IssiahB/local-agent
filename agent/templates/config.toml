@@ -20,8 +20,17 @@ keep_alive = "15m"                # keep model in VRAM this long after last use
 max_tool_output_chars = 6000
 
 [autonomous]
-# "Run on its own": the agent picks its own tasks. Permission prompts still apply.
-max_rounds = 5            # tasks per session before it wraps up (it may stop sooner)
+# "Run on its own" (free time): no request, the agent does whatever it wants. Permission prompts still apply.
+max_rounds = 5            # turns before it stops (it can stop sooner by saying "I'm done")
+
+[images]
+# Image generation with a free, open model (install with: local-agent setup-images).
+model = "stabilityai/sdxl-turbo"   # any diffusers text-to-image model from Hugging Face
+size = 512                # about size×size pixels (SDXL-Turbo is made for 512)
+steps = 4                 # SDXL-Turbo needs only 1-4
+guidance = 0.0            # SDXL-Turbo uses 0; normal SDXL models want 5-7 (and more steps)
+folder = "~/Pictures/agent-images"
+timeout = 900             # seconds; the first picture after a restart is the slowest
 
 [permissions]
 # Per-tool override: "auto" (no prompt), "ask" (confirm each time), "deny" (disabled).

@@ -17,38 +17,21 @@ from .plugins import Registry, Tool
 log = logging.getLogger(__name__)
 
 
-AUTONOMOUS_KICKOFF = """[Autonomous mode: the owner started you WITHOUT a request, to see what you do on your own.]
+# Autonomous mode ("free time"): no task, no suggestions. The agent gets its usual memory, tools and
+# introduction, and decides for itself what to do. Permission prompts still apply as always.
+AUTONOMOUS_KICKOFF = """[Free time] Nobody has asked you anything. Your owner started you with no request: this time is
+yours. You have your memory, your tools and this computer. Do whatever you want.
 
-Choose something genuinely useful for the owner, based on "About your owner", your memories, and what you can
-observe on this computer and in their connected accounts. Ideas: summarise new email and flag anything urgent;
-check disk space, memory or pending updates; check their GitHub repositories or website for problems; spot
-clutter in Downloads; learn useful facts about their setup and save them with `remember`.
+(Actions that normally ask your owner's permission still do. Anything you write shows up in the chat window.)"""
 
-Rules for autonomous mode:
-- Do ONE task per round, start to finish, then report it: a **bold title**, what you did, what you found, and
-  at most one suggestion.
-- Look and report; don't change things. Never send, buy, delete, install, or change settings: suggest it
-  instead. Permission prompts still apply; if the owner denies something, move on to another task.
-- Stay out of private areas (passwords, recovery codes, keys, finances, folders like "Secure") and don't read
-  personal documents unless clearly relevant to a task.
-- Your memories are yours to use: build on what you know about the owner. Memories tagged [... autonomous]
-  list what you did in earlier autonomous sessions: pick something new, or re-check only if it's worth it.
-- Save useful new facts with `remember` as you go. Don't repeat a task you already did in this session.
+AUTONOMOUS_NEXT = """[Free time continues] Carry on however you like. If you want to stop, say "I'm done"."""
 
-This is round 1 of {rounds}. Pick your first task now."""
-
-AUTONOMOUS_NEXT = """[Autonomous mode] Round {i} of {rounds}. Pick the next most useful task: a different one from the
-earlier rounds. If nothing worthwhile is left, reply starting with "Nothing more to do" and stop."""
-
-AUTONOMOUS_SUMMARY = """[Autonomous mode] Session over. Without using tools, give the owner a short wrap-up: a bullet per task
-you did with the key finding, then your single most useful suggestion."""
-
-AUTONOMOUS_DONE = "nothing more to do"
+AUTONOMOUS_DONE = ("i'm done", "i am done")
 
 
 class Hooks(Protocol):
     def on_event(self, kind: str, data: Any) -> None:
-        """kind: token | thinking | tool_start | tool_end | status | error | done"""
+        """kind: token | thinking | tool_start | tool_end | status | error | image | done"""
 
     def approve(self, tool: str, args: dict, reason: str) -> str:
         """Return "yes", "always" (for the rest of this session) or "no"."""
@@ -66,6 +49,8 @@ class ConsoleHooks:
             print(f"    {_short(data['result'], 200)}", flush=True)
         elif kind == "error":
             print(f"\n[error] {data}", flush=True)
+        elif kind == "image":
+            print(f"    🖼  picture saved: {data}", flush=True)
 
     def approve(self, tool, args, reason):
         print(f"\n⚠  Permission needed: {tool}({json.dumps(args, ensure_ascii=False)[:500]})")
@@ -226,46 +211,46 @@ class Agent:
         self.thoughts.write("session", "conversation cleared")
 
     def autonomous(self, rounds: int | None = None, on_round=None) -> list[str]:
-        """Let the agent choose its own tasks for up to `rounds` rounds, then summarise.
-        on_round(i, total, label) is called before each round (for the UI). Permissions still apply."""
+        """Free time: the agent decides what to do, with no task given, for up to `rounds` turns.
+        on_round(i, total, label) is called before each turn (for the UI). Permissions still apply."""
         rounds = max(1, int(rounds or self.config.get("autonomous.max_rounds", 5)))
-        answers = []
+        answers, start = [], len(self.history)
         self._auto_cancel.clear()
-        self.thoughts.write("session", f"autonomous mode started ({rounds} rounds max)")
+        self.thoughts.write("session", f"free time started ({rounds} turns max)")
         for i in range(1, rounds + 1):
             if self._auto_cancel.is_set():
                 break
-            on_round and on_round(i, rounds, f"Round {i} of {rounds}")
+            on_round and on_round(i, rounds, f"Turn {i} of {rounds}")
             if self._auto_cancel.is_set():
                 break
-            prompt = AUTONOMOUS_KICKOFF.format(rounds=rounds) if i == 1 else AUTONOMOUS_NEXT.format(i=i, rounds=rounds)
-            answer = self.run(prompt)
+            answer = self.run(AUTONOMOUS_KICKOFF if i == 1 else AUTONOMOUS_NEXT)
             answers.append(answer)
             if self._auto_cancel.is_set() or answer.startswith("Error:"):
-                self._journal(answers)
-                return answers
-            if AUTONOMOUS_DONE in answer.lower()[:200]:
                 break
-        if len(answers) > 1 and not self._auto_cancel.is_set():
-            on_round and on_round(0, rounds, "Wrap-up")
-            answers.append(self.run(AUTONOMOUS_SUMMARY, offer_tools=False))
-        self._journal(answers)
-        self.thoughts.write("session", "autonomous mode finished")
+            if any(d in answer.lower().replace("’", "'")[-300:] for d in AUTONOMOUS_DONE):
+                break
+        self._journal(answers, self.history[start:])
+        self.thoughts.write("session", "free time finished")
         return answers
 
-    def _journal(self, answers: list[str], keep: int = 3) -> None:
-        """Remember what this autonomous session did, so the next one builds on it (keeps the last `keep`)."""
-        titles = []
-        for a in answers:
-            m = re.search(r"\*\*(.+?)\*\*", a or "")
-            if m and AUTONOMOUS_DONE not in a.lower()[:200] and m.group(1).strip(" :") not in titles:
-                titles.append(m.group(1).strip(" :"))
-        if not titles:
+    def _journal(self, answers: list[str], turns: list[dict], keep: int = 3) -> None:
+        """Remember what happened in this free-time session (facts only; keeps the last `keep`)."""
+        used: list[str] = []
+        for m in turns:
+            for c in m.get("tool_calls") or []:
+                name = (c.get("function") or {}).get("name", "")
+                if name and name not in used:
+                    used.append(name)
+        said = [" ".join(re.sub(r"[*#`>_]", "", a).split())[:90] for a in answers if a and a.strip()]
+        if not used and not said:
             return
-        old = [e for e in self.memory.entries() if " autonomous] " in e]
+        old = [e for e in self.memory.entries() if " free-time] " in e]
         for e in old[: max(0, len(old) - keep + 1)]:
             self.memory.remove(e.split("] ", 1)[-1])
-        self.memory.add("Autonomous session did: " + "; ".join(titles[:6]), category="autonomous")
+        note = f"In free time I used: {', '.join(used[:10]) or 'no tools'}."
+        if said:
+            note += f' I ended by saying: "{said[-1]}"'
+        self.memory.add(note, category="free-time")
 
     def run(self, user_text: str, images: list[str] | None = None, offer_tools: bool = True) -> str:
         """Handle one user request. Returns the final answer text."""

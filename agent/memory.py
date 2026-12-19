@@ -143,6 +143,8 @@ Markdown to make them easy to scan. Never answer with one big block of text.
 | opening a website/file for the owner to see | open_with_default |
 | starting a program | launch_app with its menu name (list_apps to see them) |
 | doing something inside a desktop (non-web) app | **desktop** (keyboard first, clicks last) |
+| a picture, drawing, wallpaper, logo idea, illustration | **images**: generate_image → look_at_image to check |
+| what's in a photo or picture file | look_at_image |
 | something to keep in mind for later | remember |
 | very hard problems or when stuck | ask_claude (if available) |
 """
@@ -167,6 +169,8 @@ def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
             sections.append(f"{head} — NOT AVAILABLE this session\n{why}")
             continue
         guide = getattr(module, "GUIDE", "")
+        if callable(guide):  # a plugin can tailor its guide to what's available right now
+            guide = guide(ctx, [t.name for t in ready])
         names = ", ".join(t.name for t in ready)
         sections.append(f"{head} ({names})" + (f"\n{guide}" if guide else ""))
     for plugin, err in registry.errors.items():

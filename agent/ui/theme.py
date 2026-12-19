@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+from pathlib import Path
 import re
 
 import markdown
@@ -109,12 +110,20 @@ TOOL_LABELS = {
     "look_at_screen": "Looked at the screen", "find_on_screen": "Looked at the screen", "click_on": "Clicked",
     "click": "Clicked", "type_text": "Typed", "press_keys": "Pressed keys", "scroll": "Scrolled",
     "list_windows": "Checked open windows", "focus_window": "Switched window", "clipboard": "Used the clipboard",
-    "ask_claude": "Asked Claude",
+    "ask_claude": "Asked Claude", "generate_image": "Made a picture", "look_at_image": "Looked at a picture",
 }
 
 
+IMAGE_WIDTH = 380
+
+
+def file_url(path: str) -> str:
+    from urllib.parse import quote
+    return "file://" + quote(str(Path(path).expanduser()))
+
+
 def render_transcript(items: list, p: dict, name: str, busy: bool) -> str:
-    """items: [role, text] where role is user | assistant | tool | error | note."""
+    """items: [role, text] where role is user | assistant | tool | error | note | image."""
     out = [f'<html><body style="color:{p["text"]};">']
     prev = None
     for i, (role, text) in enumerate(items):
@@ -136,6 +145,11 @@ def render_transcript(items: list, p: dict, name: str, busy: bool) -> str:
                 out.append(f'<p style="margin-top:16px; margin-bottom:2px; color:{p["accent"]}; font-weight:600;">{html.escape(name)}</p>')
             out.append(f'<p style="margin-top:2px; margin-bottom:2px; color:{p["muted"]}; font-size:9.5pt;">'
                        f'<span style="background-color:{p["surface2"]};">&nbsp;⚙ {html.escape(TOOL_LABELS.get(text, text))}&nbsp;</span></p>')
+        elif role == "image":
+            url = file_url(text)
+            out.append(f'<p style="margin-top:8px; margin-bottom:4px;"><a href="{url}">'
+                       f'<img src="{url}" width="{IMAGE_WIDTH}"></a><br>'
+                       f'<span style="color:{p["muted"]}; font-size:9pt;">{html.escape(Path(text).name)} · click to open</span></p>')
         elif role == "note":
             out.append(f'<p align="center" style="margin-top:20px; margin-bottom:4px; color:{p["muted"]}; font-size:9.5pt;">'
                        f'<span style="background-color:{p["surface2"]};">&nbsp;▶ {html.escape(text)}&nbsp;</span></p>')

@@ -62,6 +62,28 @@ def cmd_auto(args) -> int:
     return 0
 
 
+IMAGE_PACKAGES = ["torch>=2.2", "diffusers>=0.27", "transformers>=4.40", "accelerate>=0.30", "safetensors>=0.4"]
+
+
+def cmd_setup_images(args) -> int:
+    """Install the image-generation libraries into the app's venv and download the model once."""
+    import subprocess
+    from .config import Config
+    model = Config().get("images.model", "stabilityai/sdxl-turbo")
+    print("Image generation uses free, open-source software (PyTorch + Hugging Face diffusers)")
+    print(f"and the free model {model}. Download: about 5 GB of libraries + about 7 GB of model.\n")
+    if not args.yes and input("Continue? [y/N] ").strip().lower()[:1] != "y":
+        return 1
+    if subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", *IMAGE_PACKAGES]) != 0:
+        print("\n✘ Installing the libraries failed (see above). Check your internet and disk space.")
+        return 1
+    print(f"\nDownloading {model}…")
+    code = subprocess.call([sys.executable, "-m", "agent.imagegen", "--download", "--model", model])
+    print("\n✔ Image generation is ready. Restart the app (Quit, then reopen) to use it." if code == 0 else
+          "\n✘ The model download failed (see above). Run this command again to retry.")
+    return code
+
+
 def cmd_doctor(args) -> int:
     from .core import Agent
     from .llm import LLMError
@@ -107,6 +129,8 @@ def cmd_doctor(args) -> int:
     pw_chromium = list((Path.home() / ".cache/ms-playwright").glob("chromium-*"))
     check("browser for the browser plugin" + (" (Google Chrome)" if chrome else " (Playwright Chromium)" if pw_chromium else ""),
           chrome or pw_chromium, "install Google Chrome, or: ~/.local/share/local-agent/venv/bin/playwright install chromium")
+    from .plugins.images import _installed
+    check("image generation (optional)", _installed(), "local-agent setup-images")
     from .plugins.gmail import _password
     addr = conf.get("gmail.address")
     check("Gmail configured", addr and _password(addr), "local-agent setup-gmail")
@@ -172,6 +196,8 @@ def main(argv=None) -> int:
     au.add_argument("--rounds", type=int, default=None, help="tasks before it wraps up (default: config, 5)")
     sub.add_parser("doctor", help="check that everything is installed")
     sub.add_parser("setup-gmail", help="connect your Gmail (read + drafts)")
+    si = sub.add_parser("setup-images", help="install free image generation (about 12 GB)")
+    si.add_argument("--yes", action="store_true", help="don't ask for confirmation")
     args = p.parse_args(argv)
     if args.cmd in (None, "gui"):
         from .ui.main_window import run_gui
@@ -179,7 +205,8 @@ def main(argv=None) -> int:
     if args.cmd == "popup":
         from .ui.popup import run_popup
         return run_popup()
-    return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup-gmail": cmd_setup_gmail}[args.cmd](args)
+    return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup-gmail": cmd_setup_gmail,
+            "setup-images": cmd_setup_images}[args.cmd](args)
 
 
 if __name__ == "__main__":

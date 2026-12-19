@@ -151,6 +151,16 @@ print(f"  hotkey saved as {slot}")
 PY
 fi
 
+# ---------------------------------------------------------------- Image generation (optional)
+if ! "$VENV/bin/python" -c "import diffusers, torch" 2>/dev/null; then
+  echo
+  echo "Optional: free local image generation (PyTorch + diffusers + SDXL-Turbo, about 12 GB download)."
+  read -rp "Install image generation now? [y/N] " a
+  if [[ "${a,,}" == y* ]]; then
+    "$VENV/bin/local-agent" setup-images --yes || warn "Image setup failed; retry later with: local-agent setup-images"
+  fi
+fi
+
 # ---------------------------------------------------------------- Claude Code (optional)
 if ! command -v claude >/dev/null; then
   echo
