@@ -20,8 +20,9 @@ from ..config import save_setting  # noqa: F401 (re-exported for older code)
 from ..core import Agent
 from ..system import notify, open_path
 from ..llm import LLMError
+from ..remote.hub import Hub, HubHooks
 from .common import AutoWorker, Bridge, Worker, clean
-from .dialogs import ModelDialog, PluginsDialog, UninstallDialog
+from .dialogs import ModelDialog, PhoneDialog, PluginsDialog, UninstallDialog
 from .theme import palette, render_transcript, stylesheet, welcome_html
 
 SUGGESTIONS = [
@@ -56,11 +57,26 @@ def toggle(text: str, checked: bool, tip: str) -> QPushButton:
 class MainWindow(QMainWindow):
     voice_text = Signal(str)
     status_text = Signal(str)
+    remote_job = Signal(object)
 
     def __init__(self):
         super().__init__()
         self.bridge = Bridge(self)
         self.agent = Agent(hooks=self.bridge)
+        # One conversation shared with paired phones (see agent/remote): the hub sees every event, and a
+        # permission request is answered here or on a phone, whichever comes first.
+        self.hub = Hub(self.agent)
+        self.agent.hooks = HubHooks(self.hub, self.bridge)
+        self.bridge.hub = self.hub
+        self.hub.local_ask = self.bridge.request_shown.emit
+        self.hub.local_close = self.bridge.request_closed.emit
+        self.hub.runner = self._queue_remote_job
+        self._active = False
+        self.hub.gui_active = lambda: self._active and self.isVisible()
+        self.remote_job.connect(self._remote_job)
+        self._job_from_phone = False
+        from ..remote.service import PhoneService
+        self.phone = PhoneService(self.hub)
         self.name = self.agent.config.get("agent.name", "Atlas")
         self.theme = self.agent.config.get("ui.theme", "dark")
         self.p = palette(self.theme)
@@ -83,6 +99,8 @@ class MainWindow(QMainWindow):
         self._timer.start()
         self._tray()
         threading.Thread(target=self._check_ollama, daemon=True).start()
+        if self.agent.config.get("phone.enabled"):
+            threading.Thread(target=self.phone.start, daemon=True).start()
 
     # ---------- layout ----------
     def _build(self):
@@ -136,6 +154,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("Plugins & features…", lambda: PluginsDialog(self).exec())
         menu.addAction("Choose the AI model…", self._model_dialog)
+        menu.addAction("📱 Phone access…", lambda: PhoneDialog(self).exec())
         menu.addAction("Switch light / dark theme", self.switch_theme)
         menu.addSeparator()
         menu.addAction("Uninstall Local Agent…", lambda: UninstallDialog(self).exec())
@@ -176,7 +195,7 @@ class MainWindow(QMainWindow):
         self.mic_btn = QPushButton("🎤", clicked=self.toggle_mic, checkable=True)
         self.mic_btn.setToolTip("Talk: click, speak, click again to send (Ctrl+M)")
         QShortcut(QKeySequence("Ctrl+M"), self, activated=self.mic_btn.click)
-        self.stop_btn = QPushButton("■ Stop", clicked=self.agent.stop, enabled=False)
+        self.stop_btn = QPushButton("■ Stop", clicked=lambda: self.hub.stop(), enabled=False)
         self.send_btn = QPushButton("Send ➤", clicked=self.send, objectName="primary")
         cl.addWidget(self.input, 1)
         for b in (self.mic_btn, self.stop_btn, self.send_btn):
@@ -256,6 +275,8 @@ class MainWindow(QMainWindow):
     def quit_app(self):
         """Stop any running request and exit the whole app."""
         self.agent.stop()
+        self.hub.stop()
+        self.phone.stop()
         if self.speaker:
             self.speaker.stop()
         if self.worker and self.worker.isRunning():
@@ -341,31 +362,60 @@ class MainWindow(QMainWindow):
         self.thoughts.clear()
         self._dirty = True
 
-    def send(self, text: str | None = None):
+    # ---------- requests from phones ----------
+    def _queue_remote_job(self, job: dict) -> bool:
+        self.remote_job.emit(job)    # runs on the GUI thread
+        return True
+
+    def _remote_job(self, job: dict):
+        started = False
+        if job["kind"] == "run":
+            started = self.send(job.get("display") or job["text"], job=job)
+        elif job["kind"] == "auto":
+            started = self.run_autonomous(job.get("rounds"))
+        elif job["kind"] == "new":
+            self.new_chat()
+            return
+        if not started:
+            self.hub.set_busy(False)
+
+    def changeEvent(self, e):
+        from PySide6.QtCore import QEvent
+        if e.type() == QEvent.ActivationChange:
+            self._active = self.isActiveWindow()
+        super().changeEvent(e)
+
+    def send(self, text: str | None = None, job: dict | None = None) -> bool:
         text = (text if isinstance(text, str) else self.input.toPlainText()).strip()
         if not text or (self.worker and self.worker.isRunning()):
-            return
-        self.input.clear()
+            return False
+        if job is None:
+            self.input.clear()
         self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
         tb = self.thoughts.verticalScrollBar()
         tb.setValue(tb.maximum())
         self._thought_header(text)
-        self.transcript += [["user", text], ["assistant", ""]]
+        shown = text + ("  📷 (live camera, from the phone)" if job and job.get("images") else
+                        "  📱" if job else "")
+        self.transcript += [["user", shown], ["assistant", ""]]
         self._dirty = True
+        self._job_from_phone = job is not None
         self._busy(True)
-        self.worker = Worker(self.agent, text)
+        self.worker = Worker(self.agent, text, job)
         self.worker.finished_text.connect(self._finished)
         self.worker.start()
+        return True
 
-    def run_autonomous(self):
+    def run_autonomous(self, rounds: int | None = None) -> bool:
         if self.worker and self.worker.isRunning():
-            return
+            return False
         self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
         self._busy(True)
-        self.worker = AutoWorker(self.agent)
+        self.worker = AutoWorker(self.agent, rounds)
         self.worker.round_started.connect(self._auto_round)
         self.worker.finished_text.connect(self._finished)
         self.worker.start()
+        return True
 
     def _auto_round(self, i: int, n: int, label: str):
         text = f"Running on its own · {label}" if i <= 1 else label
@@ -378,6 +428,7 @@ class MainWindow(QMainWindow):
         self._dirty = True
 
     def _busy(self, on: bool):
+        self.hub.set_busy(on)
         self.auto_btn.setEnabled(not on)
         self.send_btn.setEnabled(not on)
         self.stop_btn.setEnabled(on)
@@ -399,8 +450,9 @@ class MainWindow(QMainWindow):
         self._dirty = True
         self.set_status(f"Ready · {self.agent.config.get('llm.model')}", "ready")
         final = clean(self.transcript[-1][1]) if self.transcript and self.transcript[-1][0] == "assistant" else ""
-        if self.speak_cb.isChecked() and final:
+        if self.speak_cb.isChecked() and final and not self._job_from_phone:   # phones read their own replies
             self._speaker().say(final)
+        self._job_from_phone = False
         if not self.isVisible() and self.tray:
             self.tray.showMessage(self.name, final[:200] or "Done.", app_icon(), 5000)
 

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#14161c">
+<meta name="color-scheme" content="dark">
+<title>Local Agent</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<!-- Shown until this phone is paired -->
+<section id="pairing" hidden>
+  <img src="/icon-192.png" alt="" class="logo">
+  <h1>Local Agent</h1>
+  <p id="pair-msg">To connect this phone, open Local Agent on your PC, choose <b>☰ → Phone access…</b>, and scan the
+    QR code with this phone's camera.</p>
+</section>
+
+<!-- The app -->
+<section id="app" hidden>
+  <header>
+    <img src="/icon-192.png" alt="" class="logo-sm">
+    <div class="titles">
+      <div id="name">Agent</div>
+      <div id="status" class="status">Connecting…</div>
+    </div>
+    <button id="live-btn" class="chip" title="Live camera: show it what you're doing and talk">📷 Live</button>
+    <button id="menu-btn" class="icon" aria-label="Menu">⋮</button>
+  </header>
+  <div id="menu" class="menu" hidden>
+    <button data-act="auto">▶ Free time (it does what it wants)</button>
+    <button data-act="new">New chat</button>
+    <button data-act="speak">🔊 Read replies aloud: <span id="speak-state">off</span></button>
+    <button data-act="notify">🔔 Notifications: <span id="notify-state">off</span></button>
+    <button data-act="install" id="install-item" hidden>⬇ Install as an app</button>
+    <button data-act="unpair">Disconnect this phone</button>
+  </div>
+
+  <main id="chat" aria-live="polite"></main>
+
+  <div id="approval" class="approval" hidden>
+    <div class="ap-title">Permission needed</div>
+    <div id="ap-what"></div>
+    <pre id="ap-args"></pre>
+    <div class="ap-buttons">
+      <button id="ap-no" class="deny">Deny</button>
+      <button id="ap-always">Allow for this session</button>
+      <button id="ap-yes" class="allow">Allow</button>
+    </div>
+  </div>
+
+  <div id="attachments" class="attachments" hidden></div>
+  <footer>
+    <button id="attach-btn" class="icon" aria-label="Attach a photo or file">＋</button>
+    <textarea id="input" rows="1" placeholder="Message…" enterkeyhint="send"></textarea>
+    <button id="mic-btn" class="icon" aria-label="Talk hands-free" title="Hands-free voice">🎤</button>
+    <button id="send-btn" class="send" aria-label="Send">➤</button>
+    <button id="stop-btn" class="stop" aria-label="Stop" hidden>■</button>
+  </footer>
+  <div id="voice-bar" class="voice-bar" hidden><span id="voice-state">Listening…</span><button id="voice-off">Stop
+    talking</button></div>
+  <input type="file" id="file-input" multiple hidden>
+  <div id="attach-menu" class="menu attach-menu" hidden>
+    <button data-att="camera">📷 Take a photo</button>
+    <button data-att="gallery">🖼 Photo from gallery</button>
+    <button data-att="file">📄 Any file</button>
+  </div>
+</section>
+
+<!-- Live camera mode -->
+<section id="live" hidden>
+  <video id="cam" autoplay playsinline muted></video>
+  <div class="live-top">
+    <span id="live-state" class="pill">Starting camera…</span>
+    <button id="live-flip" class="round" aria-label="Switch camera">⟲</button>
+  </div>
+  <div class="live-captions">
+    <div id="live-heard" class="heard"></div>
+    <div id="live-reply" class="reply"></div>
+  </div>
+  <div class="live-bottom">
+    <button id="live-mute" class="round" aria-label="Mute microphone">🎙</button>
+    <button id="live-end" class="end">End</button>
+  </div>
+  <div id="live-approval" class="approval live-ap" hidden></div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

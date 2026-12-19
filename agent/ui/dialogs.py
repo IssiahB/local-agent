@@ -270,3 +270,111 @@ class UninstallDialog(QDialog):
             QMessageBox.information(self, "Uninstall Local Agent", "Couldn't open a terminal. The command was "
                                     "copied: paste it into a terminal and press Enter.")
         self.accept()
+
+
+class PhoneDialog(QDialog):
+    """Phone access: switch it on/off, pair a phone with a QR code, see and remove paired phones."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QCheckBox as _QCheckBox
+        self.win = parent
+        self.service = parent.phone
+        self.setWindowTitle("Phone access")
+        self.resize(640, 640)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("Use the agent from your Android phone, from anywhere: chat, hands-free voice, a live "
+                             "camera view, photos and files, approvals and notifications. Your PC keeps doing the "
+                             "work, so it has to be on.", wordWrap=True))
+        self.toggle = _QCheckBox("Phone access on (the PC stays awake while it's on; the screen can still lock)")
+        self.toggle.setChecked(self.service.running)
+        self.toggle.toggled.connect(self._toggle)
+        lay.addWidget(self.toggle)
+        self.state = QLabel(wordWrap=True)
+        self.state.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.state)
+        self.setup_btn = QPushButton("Set up phone access…", clicked=lambda: self._terminal(["setup", "phone"]))
+        lay.addWidget(self.setup_btn)
+        self.qr = QLabel(alignment=Qt.AlignCenter)
+        lay.addWidget(self.qr)
+        self.link = QLabel(wordWrap=True, alignment=Qt.AlignCenter)
+        self.link.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.link)
+        row = QHBoxLayout()
+        row.addStretch()
+        self.new_btn = QPushButton("New QR code", clicked=self.refresh)
+        row.addWidget(self.new_btn)
+        row.addStretch()
+        lay.addLayout(row)
+        lay.addWidget(QLabel("<b>On the phone</b>: 1. Install <b>Tailscale</b> from the Play Store and sign in with "
+                             "the same account as this PC. 2. Scan the code above with the camera. 3. In Chrome: "
+                             "⋮ → <b>Add to Home screen</b>, then ⋮ → Notifications in the app.", wordWrap=True))
+        lay.addWidget(QLabel("<b>Paired phones</b>"))
+        self.devices = QListWidget()
+        self.devices.setMaximumHeight(110)
+        lay.addWidget(self.devices)
+        row = QHBoxLayout()
+        row.addWidget(QPushButton("Remove selected phone", clicked=self._remove))
+        row.addStretch()
+        row.addWidget(QPushButton("Close", clicked=self.accept))
+        lay.addLayout(row)
+        self.refresh()
+
+    def _terminal(self, args):
+        if not open_terminal(args):
+            QApplication.clipboard().setText("local-agent " + " ".join(args))
+            QMessageBox.information(self, "Phone access", "Couldn't open a terminal. The command was copied: "
+                                    "paste it into a terminal.")
+
+    def _toggle(self, on: bool):
+        from ..config import save_setting
+        save_setting("phone", "enabled", on)
+        self.win.agent.config.set("phone.enabled", on)
+        if on:
+            self.service.start()
+        else:
+            self.service.stop()
+        self.refresh()
+
+    def refresh(self):
+        from .. import setup
+        from ..remote import devices
+        ready = setup._phone_ok()
+        self.setup_btn.setVisible(not ready)
+        problem = self.service.problem() if self.service.running else ""
+        url = self.service.url() if ready else ""
+        if not ready:
+            self.state.setText("Not set up yet: <b>Set up phone access…</b> installs Tailscale (a free private network "
+                               "between your devices) and what the phone app needs. Terminal: "
+                               "<code>local-agent setup phone</code>")
+        elif not self.service.running:
+            self.state.setText("Phone access is off. Tick the box above to let your phones in.")
+        else:
+            self.state.setText(f"⚠ {problem}" if problem else f"✔ Your phones can reach the agent at <b>{url}</b>")
+        show_qr = ready and self.service.running and not problem
+        self.qr.setVisible(show_qr)
+        self.link.setVisible(show_qr)
+        self.new_btn.setVisible(show_qr)
+        if show_qr:
+            from PySide6.QtGui import QPixmap
+            from ..remote.service import qr_png
+            link = self.service.pair_link()
+            pix = QPixmap()
+            pix.loadFromData(qr_png(link))
+            self.qr.setPixmap(pix.scaled(260, 260, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.link.setText(f"<small>Pairing code, works once within 10 minutes:<br>{link}</small>")
+        self.devices.clear()
+        import time as _time
+        for d in devices.listing():
+            item = QListWidgetItem(f"{d['name']}  ·  last seen {_time.strftime('%d %b %H:%M', _time.localtime(d['last_seen']))}"
+                                   + ("  ·  🔔 notifications" if d["push"] else ""))
+            item.setData(Qt.UserRole, d["id"])
+            self.devices.addItem(item)
+
+    def _remove(self):
+        from ..remote import devices
+        item = self.devices.currentItem()
+        if item and QMessageBox.question(self, "Phone access", f"Remove {item.text().split('  ·')[0]}? It will need a "
+                                         "new QR code to connect again.") == QMessageBox.Yes:
+            devices.remove(item.data(Qt.UserRole))
+            self.refresh()

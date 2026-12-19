@@ -61,6 +61,7 @@ def installed_app(tmp_path, monkeypatch, fake_ollama):
     monkeypatch.setattr(u, "installed_packages", lambda: set())
     monkeypatch.setattr(u, "_gmail_saved", lambda: False)
     monkeypatch.setattr(u, "_claude_paths", lambda: [])
+    monkeypatch.setattr(u, "_tailscale_exe", lambda: "")
     monkeypatch.setattr(u, "IS_WINDOWS", False)
     monkeypatch.setattr(u, "IS_LINUX", True)
     return SimpleNamespace(home=home, desktop=desktop, autostart=autostart, link=link, hub=hub, other=other, u=u,

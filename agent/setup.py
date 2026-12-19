@@ -275,6 +275,60 @@ def _voice_install(yes: bool) -> bool:
     return True
 
 
+# ---- phone
+PHONE_PACKAGES = ["qrcode>=7.4", "pywebpush>=2.0"]
+
+
+def _phone_ok() -> bool:
+    from .remote import tailscale
+    return has_module("qrcode", "pywebpush") and tailscale.running()
+
+
+def _phone_install(yes: bool) -> bool:
+    import getpass
+
+    from .remote import tailscale
+    from .uninstall import record
+    say("Installing the phone app's parts (QR codes for pairing, notifications)…")
+    if not pip(*PHONE_PACKAGES):
+        return False
+    if not tailscale.exe():
+        say("Installing Tailscale: a free, private network between your own devices (no router changes)…")
+        if IS_WINDOWS:
+            run(["winget", "install", "-e", "--id", "Tailscale.Tailscale", "--accept-package-agreements",
+                 "--accept-source-agreements"])
+        else:
+            run(["bash", "-c", "curl -fsSL https://tailscale.com/install.sh | sh"])
+        if not tailscale.exe():
+            warn("Install Tailscale from https://tailscale.com/download, then run: local-agent setup phone")
+            return False
+        record("tailscale", True)
+    me = getpass.getuser()
+    if not tailscale.running():
+        say("Sign in to Tailscale (a free account). Use the same account on your phone. Open the link it shows:")
+        run((["sudo", tailscale.exe(), "up", f"--operator={me}"]) if IS_LINUX else [tailscale.exe(), "up"])
+    elif IS_LINUX:   # lets the app turn its HTTPS address on and off without sudo
+        run(["sudo", tailscale.exe(), "set", f"--operator={me}"])
+    if not tailscale.running():
+        warn("Tailscale isn't connected yet. Sign in, then run: local-agent setup phone")
+        return False
+    port = int(cfg.Config.load().get("phone.port", 8765))
+    say("Giving this PC a private HTTPS address for your phone (only your own devices can open it)…")
+    print("  If it asks you to enable HTTPS for your tailnet, open the link, click Enable, and it carries on.")
+    if not run([tailscale.exe(), "serve", "--bg", "--https=443", f"http://127.0.0.1:{port}"]):
+        warn("Couldn't set up the HTTPS address. Run `local-agent setup phone` again after enabling HTTPS.")
+        return False
+    cfg.save_setting("phone", "enabled", True)
+    print(f"\n  ✔ Your PC's address for the phone: {tailscale.url()}\n"
+          "  On your phone:\n"
+          "    1. Install Tailscale from the Play Store and sign in with the same account.\n"
+          "    2. On the PC, open Local Agent → ☰ → Phone access… and scan the QR code with the phone's camera\n"
+          "       (or run: local-agent phone pair).\n"
+          "    3. In Chrome on the phone: ⋮ → Add to Home screen (Install app), then turn on notifications.\n"
+          "  Restart Local Agent on the PC if it's open (Quit, then reopen).")
+    return True
+
+
 # ---- gmail
 def _gmail_ok() -> bool:
     from .plugins.gmail import _password
@@ -565,6 +619,12 @@ FEATURES: list[Feature] = [
             "about 250 MB", [], _voice_ok, _voice_install, extra=["voice"],
             license="faster-whisper and Whisper model: MIT; Piper: GPL-3.0 (run as a separate program); "
             "the Lessac voice: Blizzard 2013 Lessac licence, check it before commercial use."),
+    Feature("phone", "Phone app", "Use the agent from your Android phone, from anywhere: chat, hands-free voice, a "
+            "live camera view, photos and files, approvals and notifications. Your PC still does the work.",
+            "small (plus Tailscale, about 30 MB)", [], _phone_ok, _phone_install, default=False, extra=["phone"],
+            note="Needs the free Tailscale app on your phone too, signed in to the same account.",
+            license="Tailscale client: BSD-3-Clause (free personal plan, needs a Tailscale account); "
+            "qrcode: BSD; pywebpush: MPL-2.0."),
     Feature("gmail", "Gmail", "Lets the agent read your email and write drafts (it can never send).",
             "none (needs a Google app password)", ["gmail"], _gmail_ok, _gmail_install, default=False,
             license="Nothing to download; your use of Gmail follows Google's terms."),
@@ -591,7 +651,8 @@ BY_NAME = {f.name: f for f in FEATURES}
 ALIASES = {"screen": "desktop", "mouse": "desktop", "image": "images", "pictures": "images", "videos": "video",
            "email": "gmail", "mail": "gmail", "ask_claude": "claude", "claude_collab": "claude", "shortcut": "hotkey",
            "popup": "hotkey", "start": "autostart", "startup": "autostart", "menus": "menu", "shortcuts": "menu",
-           "tts": "voice", "speech": "voice", "mic": "voice", "web": "browser", "chrome": "browser", "see": "vision"}
+           "tts": "voice", "speech": "voice", "mic": "voice", "android": "phone", "mobile": "phone",
+           "remote": "phone", "tailscale": "phone", "web": "browser", "chrome": "browser", "see": "vision"}
 
 
 def find(name: str) -> Feature | None:

@@ -327,6 +327,13 @@ def plan() -> list[Step]:
             steps.append(Step("packages", "System packages the installer added",
                               " ".join(pkgs), 0, True, "Only those nothing else on the computer needs.",
                               sudo=True, action=lambda: _remove_packages(pkgs)))
+    ts = _tailscale_exe()
+    if ts:
+        ours = bool(rec.get("tailscale"))
+        steps.append(Step("tailscale", "Tailscale (the private network the phone app uses)",
+                          "installed by `local-agent setup phone`" if ours else "it was already on this computer",
+                          0, ours, "Keep it if you use Tailscale for anything else.", sudo=IS_LINUX,
+                          action=_remove_tailscale))
     cache = _pip_cache()
     if cache:
         steps.append(Step("pip_cache", "Python download cache (PyTorch and other packages the install downloaded)",
@@ -351,6 +358,9 @@ def plan() -> list[Step]:
     if shortcuts or _hotkey_slots():
         steps.append(Step("", "Menu entry, hotkey and start-at-login", ", ".join(str(p) for p in shortcuts) or "hotkey",
                           action=lambda: (_remove_paths(shortcuts), _remove_hotkey())))
+    if ts:
+        steps.append(Step("", "Phone access", "the PC's HTTPS address for phones (tailscale serve)",
+                          action=_stop_phone_access))
     if _gmail_saved():
         steps.append(Step("", "Saved Gmail app password", "from the system keyring", action=_remove_gmail_password))
     if IS_LINUX and OLLAMA_DROPIN.exists():
@@ -499,6 +509,38 @@ def _remove_ollama() -> None:
         subprocess.call(["sudo", "groupdel", "ollama"], stderr=subprocess.DEVNULL)
     _run(["sudo", "rm", "-rf", "/usr/share/ollama"])
     _remove_paths([p for p in [Path.home() / ".ollama"] if p.exists()])
+
+
+def _tailscale_exe() -> str:
+    try:
+        from .remote.tailscale import exe
+        return exe()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _stop_phone_access() -> None:
+    from .remote import tailscale
+    _say("turning off the phone address (tailscale serve)")
+    tailscale.serve_off()
+
+
+def _remove_tailscale() -> None:
+    if IS_WINDOWS:
+        _run(["winget", "uninstall", "-e", "--id", "Tailscale.Tailscale", "--silent", "--accept-source-agreements"])
+        return
+    mgr = package_manager()
+    cmd = {"apt-get": ["sudo", "apt-get", "remove", "--purge", "-y", "tailscale"],
+           "dnf": ["sudo", "dnf", "remove", "-y", "tailscale"], "zypper": ["sudo", "zypper", "remove", "-y", "tailscale"],
+           "pacman": ["sudo", "pacman", "-Rns", "--noconfirm", "tailscale"]}.get(mgr)
+    if not cmd:
+        print("  ! Remove Tailscale the way you installed it.")
+        return
+    _run(["sudo", "tailscale", "logout"])
+    _run(cmd)
+    # the package source its installer added, and its state
+    _run(["sudo", "rm", "-rf", "/etc/apt/sources.list.d/tailscale.list", "/usr/share/keyrings/tailscale-archive-keyring.gpg",
+          "/etc/yum.repos.d/tailscale.repo", "/var/lib/tailscale"])
 
 
 def _remove_ollama_tuning() -> None:

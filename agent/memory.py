@@ -215,7 +215,7 @@ def build_system_prompt(conf: cfg.Config, memory: Memory, registry, ctx) -> str:
     now = dt.datetime.now().astimezone()
     how = HOW_YOU_WORK.format(intro=cfg.INTRO_FILE, memory=cfg.MEMORY_FILE, thoughts=cfg.THOUGHTS_FILE,
                               config=cfg.CONFIG_FILE)
-    if conf.get("voice.speak_replies"):
+    if conf.get("voice.speak_replies") or getattr(getattr(ctx, "agent", None), "_turn", {}).get("spoken"):
         how = voice_mode(how)
     return (
         f"{intro}\n\n{how}\n"

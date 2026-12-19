@@ -87,3 +87,9 @@ screenshot_max_width = 1280   # screenshots are downscaled before going to the v
 [ui]
 theme = "dark"            # "dark" or "light" (also switchable from the ☰ menu)
 show_thoughts = true      # show the thoughts panel at start
+
+[phone]
+# Use the agent from your phone (local-agent setup phone; then ☰ → Phone access… in the app).
+enabled = false           # on: phones can reach the agent while the app runs
+port = 8765               # local port; phones reach it through Tailscale's HTTPS address, never directly
+keep_awake = true         # stop the PC from sleeping while phone access is on (the screen can still turn off)

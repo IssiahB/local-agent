@@ -5,6 +5,7 @@ import argparse
 import getpass
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from . import config as cfg
@@ -214,6 +215,87 @@ def cmd_model(args) -> int:
     return 0
 
 
+def cmd_phone(args) -> int:
+    """Phone access: status, on/off, pair a phone (QR code in the terminal), list or remove paired phones."""
+    from .config import Config, save_setting
+    from .remote import devices, tailscale
+    conf = Config.load()
+    port = int(conf.get("phone.port", 8765))
+    act = args.action
+    if act in ("on", "off"):
+        save_setting("phone", "enabled", act == "on")
+        if act == "off":
+            tailscale.serve_off()
+        elif tailscale.running():
+            tailscale.serve_on(port)
+        print(f"Phone access {act}. Restart Local Agent if it's open (Quit, then reopen).")
+        return 0
+    if act == "pair":
+        problem = tailscale.problem()
+        if problem:
+            print(problem)
+            return 1
+        link = f"{tailscale.url()}/pair?code={devices.new_code()}"
+        try:
+            from .remote.service import qr_text
+            print(qr_text(link))
+        except ImportError:
+            print("(Install the phone parts for a QR code: local-agent setup phone)")
+        print(f"Scan this with your phone's camera within 10 minutes, or open:\n  {link}\n"
+              "Local Agent must be running on this PC (the app, or: local-agent serve).")
+        return 0
+    if act == "remove":
+        if not args.name:
+            print("Which phone? See: local-agent phone devices")
+            return 1
+        ok = devices.remove(args.name)
+        print("Removed." if ok else f"No paired phone called {args.name}.")
+        return 0 if ok else 1
+    if act == "devices":
+        rows = devices.listing()
+        if not rows:
+            print("No phones paired yet: local-agent phone pair")
+        for d in rows:
+            print(f"  {d['id']}  {d['name']:<24} paired {time.strftime('%Y-%m-%d', time.localtime(d['created']))}"
+                  f"  last seen {time.strftime('%Y-%m-%d %H:%M', time.localtime(d['last_seen']))}"
+                  + ("  🔔" if d["push"] else ""))
+        return 0
+    # status
+    print(f"Phone access: {'on' if conf.get('phone.enabled') else 'off'} (local-agent phone on/off)")
+    print(f"Tailscale: {tailscale.problem() or 'connected'}")
+    if tailscale.url():
+        print(f"Address for your phone: {tailscale.url()}"
+              + ("" if tailscale.serving(port) else "  (not set up: local-agent setup phone)"))
+    print(f"Paired phones: {len(devices.listing())} (local-agent phone devices)")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    """Run the agent for your phones without the app window."""
+    from .core import Agent
+    from .remote.hub import Hub, HubHooks, ThreadRunner
+    from .remote.service import PhoneService
+    agent = Agent()
+    hub = Hub(agent)
+    agent.hooks = HubHooks(hub)
+    hub.runner = ThreadRunner(hub)
+    service = PhoneService(hub)
+    if not service.start():
+        print(service.error)
+        return 1
+    print(f"Serving {agent.config.get('agent.name', 'Atlas')} for your phones at "
+          f"{service.url() or f'http://127.0.0.1:{service.port}'}")
+    if service.problem():
+        print("⚠ " + service.problem())
+    print("Pair a phone with: local-agent phone pair · Ctrl+C to stop.")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        service.stop()
+    return 0
+
+
 def cmd_setup_gmail(args) -> int:
     import keyring
 
@@ -286,6 +368,12 @@ def main(argv=None) -> int:
     md.add_argument("--vision", action="store_true", help="set the vision model instead of the main one")
     md.add_argument("--yes", "-y", action="store_true", help="download without asking")
     sub.add_parser("doctor", help="check that everything is installed")
+    ph = sub.add_parser("phone", help="use the agent from your phone: status, on/off, pair, devices, remove",
+                        description="Set it up first with: local-agent setup phone")
+    ph.add_argument("action", nargs="?", choices=["status", "on", "off", "pair", "devices", "remove"],
+                    default="status")
+    ph.add_argument("name", nargs="?", help="for remove: the phone's name or id")
+    sub.add_parser("serve", help="run the agent for your phones without the app window")
     un = sub.add_parser("uninstall", help="remove Local Agent from this computer, leaving nothing behind",
                         description="Removes the app, its settings, memory, shortcuts and everything it installed. "
                         "Things other programs may use (Ollama, Claude Code, system packages) and things you made "
@@ -313,7 +401,8 @@ def main(argv=None) -> int:
     if args.cmd in ("setup-gmail", "setup-images", "setup-video"):
         return cmd_setup(args)
     return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup": cmd_setup,
-            "plugins": cmd_plugins, "model": cmd_model}[args.cmd](args)
+            "plugins": cmd_plugins, "model": cmd_model, "phone": cmd_phone,
+            "serve": cmd_serve}[args.cmd](args)
 
 
 if __name__ == "__main__":

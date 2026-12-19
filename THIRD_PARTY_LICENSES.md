@@ -52,6 +52,7 @@ This is a summary, not legal advice. The linked licence texts are what count.
 | xdotool, wmctrl, xclip | desktop (Linux) | BSD-3 / GPL-2 / GPL-2 | separate programs |
 | Chromium (via Playwright) | browser | BSD-3 and others | separate program |
 | [Claude Code](https://claude.ai/code) | claude | Anthropic's commercial terms | separate program, your own account |
+| [Tailscale](https://github.com/tailscale/tailscale) | phone | BSD-3-Clause (client); service under Tailscale's terms | separate program, your own account |
 | poppler `pdftotext` | files (if installed) | GPL-2 | separate program; `pypdf` is used otherwise |
 
 ## Python packages
@@ -65,6 +66,7 @@ This is a summary, not legal advice. The linked licence texts are what count.
 | pyautogui, pygetwindow, pyperclip | BSD-3 | desktop (Windows) |
 | torch, diffusers, transformers, accelerate, safetensors | BSD-3 / Apache-2.0 | images, video |
 | imageio, imageio-ffmpeg, ftfy | BSD-2 / BSD-2 (ffmpeg binary: LGPL/GPL) / Apache-2.0 | video |
+| qrcode, pywebpush (with py-vapid, http-ece, cryptography) | BSD / MPL-2.0 (MPL-2.0 / MIT / Apache-2.0 or BSD) | phone |
 | pytest | MIT | development only |
 
 Everything Local Agent imports is under a permissive or LGPL licence, so Local Agent can stay MIT. GPL

@@ -30,6 +30,7 @@ Runs on **Linux** and **Windows 10/11**.
 - [Optional features (plugins)](#optional-features-plugins)
 - [Switching the AI model](#switching-the-ai-model)
 - [Using it](#using-it)
+- [Use it from your phone](#use-it-from-your-phone)
 - [Permissions and safety](#permissions-and-safety)
 - [Files and settings](#files-and-settings)
 - [Writing your own plugin](#writing-your-own-plugin)
@@ -107,6 +108,7 @@ asks about each one, and you can add any of them later with **`local-agent setup
 | `claude` | "Ask Claude" for help on hard problems, with your own Claude login | small | `local-agent setup claude` |
 | `images` | Make pictures from descriptions (SDXL-Turbo) | ~12 GB | `local-agent setup images` |
 | `video` | Make short video clips (AnimateDiff-Lightning) | ~9 GB (shares ~5 GB with images) | `local-agent setup video` |
+| `phone` | Use it from your Android phone, anywhere, through [Tailscale](https://tailscale.com) | small | `local-agent setup phone` |
 | `hotkey` | Quick-ask popup from anywhere: Ctrl+Alt+Space (Linux), Ctrl+Alt+A (Windows) | none | `local-agent setup hotkey` |
 | `autostart` | Start quietly in the background when you log in | none | `local-agent setup autostart` |
 
@@ -252,6 +254,42 @@ works"*, *"Remember that my main project is in ~/code/shop"*.
 want."* It runs for up to `[autonomous] max_rounds` turns (default 5) or until it says it's done, and it
 saves a note to its memory about what it did.
 
+## Use it from your phone
+
+Your PC still does all the work; the phone is a remote control with its own app (a web app you install from
+Chrome, no Play Store needed). It works from anywhere: at home, on mobile data, on other Wi-Fi.
+
+**What it can do:** chat (one conversation, shared with the PC window), allow or deny the agent's requests
+(also from a notification while the app is closed), hands-free voice (your speech is turned into text on the
+PC), send photos and files (they're saved to `~/Downloads/from-phone`), get notified when a reply is ready,
+start free time, and **📷 Live**: point the camera at something and talk. Each time you speak, a picture from
+the camera goes with your words, so the agent can help you with what's in front of you.
+
+**Set up once:**
+
+1. On the PC: `local-agent setup phone`. It installs Tailscale (a free private network between your own
+   devices), asks you to sign in, and turns phone access on.
+2. On the phone: install **Tailscale** from the Play Store and sign in with the same account.
+3. On the PC: **☰ → Phone access…** shows a QR code. Scan it with the phone's camera and open the link.
+4. In Chrome on the phone: **⋮ → Add to Home screen** (Install app), then in the app open
+   **⋮ → 🔔 Notifications** to turn them on.
+
+Voice needs `local-agent setup voice` on the PC; Live needs the vision model (`local-agent setup vision`).
+
+| Command | |
+|---|---|
+| `local-agent phone status` | is it on, the address, paired phones |
+| `local-agent phone on` / `off` | phone access whenever the app runs, or never |
+| `local-agent phone pair` | a new QR code in the terminal |
+| `local-agent phone devices` / `remove <name>` | see or remove paired phones |
+| `local-agent serve` | run without the window (a PC with no screen); phones still connect |
+
+**Safety:** the server listens only on the PC itself; Tailscale brings phones to it over an encrypted
+connection that only your own devices can join. Each phone must be paired with a one-time QR code (valid 10
+minutes), and its key is stored on the PC only as a hash. While phone access is on, the PC is kept from
+going to sleep (`[phone] keep_awake`). Notifications go through Google's push service, encrypted so Google
+can't read them. Remove a lost phone with **☰ → Phone access… → Remove** or `local-agent phone remove`.
+
 ## Permissions and safety
 
 | Runs automatically | Asks first |
@@ -381,6 +419,7 @@ It shows everything first and asks before removing anything:
   | `pip_cache` | the Python download cache the install filled (PyTorch etc.) | remove |
   | `ollama` | Ollama itself, with all its models | remove only if the installer added it |
   | `browser` | the Chromium the browser feature downloaded | remove only if the installer added it |
+  | `tailscale` | Tailscale (phone access; your phone's Tailscale app stays) | remove only if setup added it |
   | `claude` | Claude Code, its login and settings | remove only if setup added it |
   | `packages` | Linux system packages the installer added | remove those nothing else needs |
   | `python` | Python (Windows, if the installer added it) | remove |

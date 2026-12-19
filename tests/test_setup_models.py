@@ -49,6 +49,7 @@ def test_pip_extras_match_setup_packages():
     for pkg in setup.VIDEO_PACKAGES:
         assert pkg in extras["video"]
     assert any(p.startswith("playwright") for p in extras["browser"])
+    assert extras["phone"] == setup.PHONE_PACKAGES
 
 
 def test_wizard_installs_only_what_you_say_yes_to(monkeypatch, capsys):

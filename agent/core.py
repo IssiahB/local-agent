@@ -33,7 +33,8 @@ AUTONOMOUS_DONE = ("i'm done", "i am done")
 
 class Hooks(Protocol):
     def on_event(self, kind: str, data: Any) -> None:
-        """kind: token | thinking | tool_start | tool_end | status | error | image | video | done"""
+        """kind: token | thinking | tool_start | tool_end | status | error | image | video | done
+        | user (a request starts) | auto_round (a free-time turn starts) | reset (new conversation)"""
 
     def approve(self, tool: str, args: dict, reason: str) -> str:
         """Return "yes", "always" (for the rest of this session) or "no"."""
@@ -204,6 +205,8 @@ class Agent:
         self.session_allowed: set[str] = set()
         self._stop = threading.Event()
         self._auto_cancel = threading.Event()  # Stop also ends autonomous mode (run() clears _stop each round)
+        self._in_auto = False
+        self._turn: dict = {}   # per-request options: model (e.g. the vision model in live mode), spoken, think
 
     # ---- public API -------------------------------------------------------
     def stop(self) -> None:
@@ -214,6 +217,7 @@ class Agent:
         self.history.clear()
         self.session_allowed.clear()
         self.thoughts.write("session", "conversation cleared")
+        self.hooks.on_event("reset", None)
 
     def autonomous(self, rounds: int | None = None, on_round=None) -> list[str]:
         """Free time: the agent decides what to do, with no task given, for up to `rounds` turns.
@@ -222,10 +226,23 @@ class Agent:
         answers, start = [], len(self.history)
         self._auto_cancel.clear()
         self.thoughts.write("session", f"free time started ({rounds} turns max)")
+        self._in_auto = True
+        try:
+            answers = self._autonomous_rounds(rounds, on_round)
+        finally:
+            self._in_auto = False
+        self._journal(answers, self.history[start:])
+        self.thoughts.write("session", "free time finished")
+        self.hooks.on_event("auto_done", None)
+        return answers
+
+    def _autonomous_rounds(self, rounds: int, on_round) -> list[str]:
+        answers: list[str] = []
         for i in range(1, rounds + 1):
             if self._auto_cancel.is_set():
                 break
             on_round and on_round(i, rounds, f"Turn {i} of {rounds}")
+            self.hooks.on_event("auto_round", {"i": i, "n": rounds})
             if self._auto_cancel.is_set():
                 break
             answer = self.run(AUTONOMOUS_KICKOFF if i == 1 else AUTONOMOUS_NEXT)
@@ -234,8 +251,6 @@ class Agent:
                 break
             if any(d in answer.lower().replace("’", "'")[-300:] for d in AUTONOMOUS_DONE):
                 break
-        self._journal(answers, self.history[start:])
-        self.thoughts.write("session", "free time finished")
         return answers
 
     def _journal(self, answers: list[str], turns: list[dict], keep: int = 3) -> None:
@@ -257,9 +272,31 @@ class Agent:
             note += f' I ended by saying: "{said[-1]}"'
         self.memory.add(note, category="free-time")
 
-    def run(self, user_text: str, images: list[str] | None = None, offer_tools: bool = True) -> str:
-        """Handle one user request. Returns the final answer text."""
+    def run(self, user_text: str, images: list[str] | None = None, offer_tools: bool = True, *,
+            display: str | None = None, model: str | None = None, spoken: bool = False,
+            think: bool | None = None) -> str:
+        """Handle one user request. Returns the final answer text.
+        images: base64 pictures sent with the request (seen directly by a vision model). display: the text to show
+        for it (default user_text). model: use another model for this request (live camera mode uses the vision
+        model). spoken: the reply will be read aloud, so write it for speaking. think: override deep thinking."""
+        self._turn = {"model": model, "spoken": spoken, "think": think}
+        try:
+            return self._run(user_text, images, offer_tools, display)
+        finally:
+            self._turn = {}
+
+    def model_name(self) -> str:
+        return self._turn.get("model") or self.config.get("llm.model")
+
+    def _think(self) -> bool:
+        t = self._turn.get("think")
+        return bool(self.config.get("agent.think")) if t is None else bool(t)
+
+    def _run(self, user_text: str, images: list[str] | None, offer_tools: bool, display: str | None) -> str:
         self._stop.clear()
+        if not self._in_auto:
+            self.hooks.on_event("user", {"text": display if display is not None else user_text,
+                                         "images": len(images or [])})
         if self.config.reload_if_changed():
             self.thoughts.write("session", "config.toml changed; settings reloaded")
         self.thoughts.write("user", user_text)
@@ -299,13 +336,13 @@ class Agent:
 
     # ---- internals --------------------------------------------------------
     def _chat_only(self) -> bool:
-        return self.config.get("llm.model") in self.llm.no_tools
+        return self.model_name() in self.llm.no_tools
 
     def _messages(self) -> list[dict]:
         tools = [] if self._chat_only() else self.registry.visible(self.ctx)
         system = build_system_prompt(self.config, self.memory, self.registry, self.ctx)
         if self._chat_only():
-            system += (f"\n## IMPORTANT: chat only\nThe current model ({self.config.get('llm.model')}) can't call tools, "
+            system += (f"\n## IMPORTANT: chat only\nThe current model ({self.model_name()}) can't call tools, "
                        "so none of your plugins work right now. Answer from your own knowledge. If the owner needs "
                        "an action, tell them to switch to a model that supports tools (the model menu in the app, or "
                        "`local-agent model use qwen3:8b`).\n")
@@ -320,6 +357,9 @@ class Agent:
         old_limit = 600  # tool results from earlier requests are shortened: the answer already used them
 
         def shrink(m):
+            if m.get("images"):   # pictures from earlier requests: too big to keep sending
+                m = {k: v for k, v in m.items() if k != "images"}
+                m["content"] = (m.get("content") or "") + "\n[an earlier picture, no longer shown]"
             c = m.get("content") or ""
             if m["role"] == "tool" and len(c) > old_limit:
                 return {**m, "content": c[:old_limit] + f"\n…[earlier result shortened; run the tool again if you need it]"}
@@ -338,9 +378,9 @@ class Agent:
     def _sampling(self) -> dict:
         """Per-model-family sampling (see models.sampling_for), plus the context size and any temperature
         set in config.toml."""
-        think = bool(self.config.get("agent.think"))
+        think = self._think()
         opts = {"num_ctx": int(self.config.get("llm.num_ctx", 12288)),
-                **sampling_for(str(self.config.get("llm.model", "")), think)}
+                **sampling_for(str(self.model_name()), think)}
         t = self.config.get("llm.temperature", "auto")
         if t not in (None, "", "auto"):
             opts["temperature"] = float(t)
@@ -350,8 +390,8 @@ class Agent:
         self.hooks.on_event("status", "thinking…")
         think_buf: list[str] = []
         reply = self.llm.chat(
-            self.config.get("llm.model"), self._messages(), [t.schema() for t in tools] or None,
-            think=bool(self.config.get("agent.think")),
+            self.model_name(), self._messages(), [t.schema() for t in tools] or None,
+            think=self._think(),
             options=self._sampling(),
             on_token=lambda t: self.hooks.on_event("token", t),
             on_thinking=lambda t: (think_buf.append(t), self.hooks.on_event("thinking", t)),
