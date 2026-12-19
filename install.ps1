@@ -62,10 +62,13 @@ function Find-Python {
     return $null
 }
 $Python = Find-Python
+$PythonAdded = $false
+$OllamaAdded = ""
 if (-not $Python) {
     Say "Installing Python 3.12…"
     if (-not (Has-Winget)) { Die "Please install Python 3.12 from https://www.python.org/downloads/ (tick 'Add to PATH'), then run this again." }
     winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
+    $PythonAdded = $true
     Refresh-Path
     $Python = Find-Python
     if (-not $Python) { Die "Python was installed but isn't found yet. Close this window, open a new PowerShell and run the installer again." }
@@ -77,10 +80,12 @@ if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
     Say "Installing Ollama (runs the AI model locally)…"
     if (Has-Winget) {
         winget install -e --id Ollama.Ollama --accept-package-agreements --accept-source-agreements
+        $OllamaAdded = "winget"
     } else {
         $setup = Join-Path $env:TEMP "OllamaSetup.exe"
         Invoke-WebRequest "https://ollama.com/download/OllamaSetup.exe" -OutFile $setup
         Start-Process $setup -ArgumentList "/SILENT" -Wait
+        $OllamaAdded = "setup"
     }
     Refresh-Path
 }
@@ -108,10 +113,14 @@ $VPy = Join-Path $Venv "Scripts\python.exe"
 & $VPy -m pip install -q -e "$RepoDir[gui]"
 if ($LASTEXITCODE -ne 0) { Die "Installing the app failed (see above)." }
 & $VPy -c "from agent.config import ensure_user_files; ensure_user_files()"
+# Remember what this installer added, so `local-agent uninstall` can remove exactly that
+if ($PythonAdded) { & $VPy -m agent.uninstall --record python Python.Python.3.12 }
+if ($OllamaAdded) { & $VPy -m agent.uninstall --record ollama $OllamaAdded }
 
 # `local-agent` command: a small launcher in its own folder on your PATH (not the whole Python folder)
 $shim = Join-Path $BinDir "local-agent.cmd"
-Set-Content -Path $shim -Encoding ASCII -Value "@`"$(Join-Path $Venv 'Scripts\local-agent.exe')`" %*"
+# (`& exit /b` on the same line: cmd never reads this file again, so uninstall can delete it while it runs)
+Set-Content -Path $shim -Encoding ASCII -Value "@`"$(Join-Path $Venv 'Scripts\local-agent.exe')`" %* & exit /b"
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not ($userPath -split ";" | Where-Object { $_ -eq $BinDir })) {
     [Environment]::SetEnvironmentVariable("Path", ($userPath.TrimEnd(";") + ";" + $BinDir), "User")
@@ -146,4 +155,5 @@ Write-Host @"
 
     Add features later:     local-agent setup          (or: local-agent setup voice)
     Switch the AI model:    local-agent model          (or the model button in the app)
+    Remove it all again:    local-agent uninstall      (or the menu: Uninstall Local Agent...)
 "@ -ForegroundColor Green

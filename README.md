@@ -294,7 +294,8 @@ Your copies are never overwritten by updates; only the built-in templates change
 
 ## Writing your own plugin
 
-Drop a `.py` file into your plugins folder (see [`examples/weather.py`](examples/weather.py)):
+Drop a `.py` file into your plugins folder (see [`examples/weather.py`](examples/weather.py)). Uninstalling
+Local Agent keeps your plugins unless you choose to remove them. A plugin looks like this:
 
 ```python
 from agent.plugins import tool
@@ -360,18 +361,42 @@ cd local-agent && git pull
 
 Reopen the app. If an update adds new dependencies, re-run the installer; it keeps your settings and memory.
 
-**Uninstall on Linux:**
+**Uninstall** (Linux and Windows): in the app open **☰ → Uninstall Local Agent…**, or run:
 
 ```bash
-rm -rf ~/.local/share/local-agent ~/.config/local-agent ~/.local/bin/local-agent \
-       ~/.local/share/applications/local-agent.desktop ~/.config/autostart/local-agent.desktop
-ollama rm qwen3:8b qwen3-vl:8b                      # the models (optional)
-rm -rf ~/.cache/huggingface/hub/models--stabilityai--sdxl-turbo   # image model (optional)
+local-agent uninstall
 ```
 
-**Uninstall on Windows:** delete `%LOCALAPPDATA%\local-agent` and `%APPDATA%\local-agent`, the *Local Agent*
-shortcuts in the Start menu, and remove `%LOCALAPPDATA%\local-agent\bin` from your user PATH. Uninstall
-Ollama from *Settings → Apps* if you no longer need it.
+It shows everything first and asks before removing anything:
+
+- **Always removed** (everything the app made): the app and its Python environment, settings, memory and logs,
+  the browser profile, the voice, menu entries, the hotkey, start-at-login, the `local-agent` command and its PATH
+  line, the saved Gmail app password and the Ollama tuning.
+- **Asked one by one:**
+
+  | Choice | What | Suggested |
+  |---|---|---|
+  | `models` | the Ollama models the agent downloaded (models you pulled yourself are never touched) | remove |
+  | `ai_files` | image, video and speech models in the Hugging Face cache | remove |
+  | `pip_cache` | the Python download cache the install filled (PyTorch etc.) | remove |
+  | `ollama` | Ollama itself, with all its models | remove only if the installer added it |
+  | `browser` | the Chromium the browser feature downloaded | remove only if the installer added it |
+  | `claude` | Claude Code, its login and settings | remove only if setup added it |
+  | `packages` | Linux system packages the installer added | remove those nothing else needs |
+  | `python` | Python (Windows, if the installer added it) | remove |
+  | `source` | the downloaded `local-agent` folder | remove, unless it has changes not in git |
+  | `outputs` | pictures, videos and screenshots the agent made | **keep** |
+  | `plugins` | your own plugins (kept in place, so a reinstall finds them) | **keep** |
+
+The installers keep a record of what they added that wasn't on your computer before, so uninstalling puts it back
+the way it was. System packages are only removed if no other program needs them. Some steps need your password.
+
+```bash
+local-agent uninstall --dry-run                   # only show what would be removed
+local-agent uninstall --yes                       # use the suggested answers without asking
+local-agent uninstall --yes --keep ollama,models  # but keep Ollama and the models
+local-agent uninstall --all                       # remove every choice too, including your files
+```
 
 ## Development
 

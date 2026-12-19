@@ -21,7 +21,7 @@ from ..core import Agent
 from ..system import notify, open_path
 from ..llm import LLMError
 from .common import AutoWorker, Bridge, Worker, clean
-from .dialogs import ModelDialog, PluginsDialog
+from .dialogs import ModelDialog, PluginsDialog, UninstallDialog
 from .theme import palette, render_transcript, stylesheet, welcome_html
 
 SUGGESTIONS = [
@@ -137,6 +137,8 @@ class MainWindow(QMainWindow):
         menu.addAction("Plugins & features…", lambda: PluginsDialog(self).exec())
         menu.addAction("Choose the AI model…", self._model_dialog)
         menu.addAction("Switch light / dark theme", self.switch_theme)
+        menu.addSeparator()
+        menu.addAction("Uninstall Local Agent…", lambda: UninstallDialog(self).exec())
         menu_btn.setMenu(menu)
         quit_btn = QPushButton("Quit", clicked=self.quit_app, objectName="danger")
         quit_btn.setToolTip("Shut the agent down completely (Ctrl+Q). Closing the window keeps it running in the background.")
@@ -560,12 +562,18 @@ def run_gui(start_hidden: bool = False) -> int:
     server.listen("local-agent-gui")
     w = MainWindow()
 
-    def raise_window():
+    def on_message():
         c = server.nextPendingConnection()
+        msg = b""
         if c:
+            if c.waitForReadyRead(300):
+                msg = bytes(c.readAll())
             c.close()
-        w.show_window()
-    server.newConnection.connect(raise_window)
+        if msg.strip() == b"quit":   # sent by `local-agent uninstall`
+            w.quit_app()
+        else:
+            w.show_window()
+    server.newConnection.connect(on_message)
     if not start_hidden:
         w.show()
     return app.exec()

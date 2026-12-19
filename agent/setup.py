@@ -83,9 +83,19 @@ def system_packages(*names: str) -> bool:
             table = _PKG_NAMES["apt" if mgr == "apt-get" else mgr]
             pkgs = [table.get(n, n) for n in names]
             print(f"  (needs your password for: {' '.join(pkgs)})")
-            return run(["sudo", *install, *pkgs])
+            return _recording_packages(lambda: run(["sudo", *install, *pkgs]))
     warn(f"No known package manager found. Install these yourself: {' '.join(names)}")
     return False
+
+
+def _recording_packages(install: Callable[[], bool]) -> bool:
+    """Run an install and remember which system packages it added, so `local-agent uninstall` can remove them."""
+    from .uninstall import installed_packages, record
+    before = installed_packages()
+    ok = install()
+    if before:
+        record("system_packages", sorted(installed_packages() - before))
+    return ok
 
 
 def ollama_host() -> str:
@@ -219,9 +229,13 @@ def _browser_install(yes: bool) -> bool:
         print("  Google Chrome found: the agent will use it, with its own separate profile.")
         return True
     say("Google Chrome not found: downloading Chromium for the agent (~170 MB)…")
+    had = _playwright_chromium()
     ok = run([sys.executable, "-m", "playwright", "install", "chromium"], gentle=True)
+    if ok and not had:
+        from .uninstall import record
+        record("playwright_chromium", True)
     if ok and IS_LINUX and shutil.which("apt-get"):
-        run(["sudo", sys.executable, "-m", "playwright", "install-deps", "chromium"])
+        _recording_packages(lambda: run(["sudo", sys.executable, "-m", "playwright", "install-deps", "chromium"]))
     return ok
 
 
@@ -294,11 +308,15 @@ def _claude_ok() -> bool:
 
 def _claude_install(yes: bool) -> bool:
     say("Installing the Claude Code CLI (uses YOUR Claude account; needs a Claude subscription)…")
+    had = bool(claude_cli())
     if IS_WINDOWS:
         ok = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
                   "irm https://claude.ai/install.ps1 | iex"])
     else:
         ok = run(["bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"])
+    if ok and not had:
+        from .uninstall import record
+        record("claude", True)
     if ok:
         print("  Next: run `claude` once in a terminal and log in. Then switch on '✦ Ask Claude' in the app.")
     return ok

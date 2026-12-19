@@ -48,6 +48,15 @@ say "Disk: ${free_gb} GB free. The core needs about 8 GB (mostly the AI model)."
 (( free_gb < 10 )) && { warn "That's tight."; ask "Continue anyway?" || exit 1; }
 
 # ---------------------------------------------------------------- system packages
+# What's installed now, so `local-agent uninstall` later removes only what this installer added.
+pkg_list() {
+  if command -v dpkg-query >/dev/null; then dpkg-query -W -f='${Package}\n' 2>/dev/null
+  elif command -v pacman >/dev/null; then pacman -Qq
+  elif command -v rpm >/dev/null; then rpm -qa --qf '%{NAME}\n'
+  fi | sed 's/:.*//' | sort -u
+}
+PKGS_BEFORE="$(pkg_list)"
+OLLAMA_ADDED=""
 say "Installing system packages (needs your password)…"
 if command -v apt-get >/dev/null; then
   sudo apt-get update -qq
@@ -75,6 +84,7 @@ done
 if ! command -v ollama >/dev/null; then
   say "Installing Ollama (runs the AI model locally)…"
   curl -fsSL https://ollama.com/install.sh | sh
+  OLLAMA_ADDED=1
 fi
 if command -v systemctl >/dev/null && systemctl list-unit-files ollama.service >/dev/null 2>&1; then
   say "Tuning Ollama: flash attention, 8-bit context cache, one model in memory at a time…"
@@ -100,6 +110,9 @@ mkdir -p "$DATA_DIR" "$BIN_DIR"
 "$VENV/bin/pip" install -q -e "$REPO_DIR[gui]"
 ln -sf "$VENV/bin/local-agent" "$BIN_DIR/local-agent"
 "$VENV/bin/python" -c "from agent.config import ensure_user_files; ensure_user_files()"
+ADDED_PKGS="$(comm -13 <(printf '%s\n' "$PKGS_BEFORE") <(pkg_list) | tr '\n' ' ')"
+[[ -n "${ADDED_PKGS// /}" ]] && "$VENV/bin/python" -m agent.uninstall --record system_packages $ADDED_PKGS
+[[ -n "$OLLAMA_ADDED" ]] && "$VENV/bin/python" -m agent.uninstall --record ollama true
 if ! grep -qs 'local-agent: add ~/.local/bin' "$HOME/.bashrc"; then
   printf '\n# local-agent: add ~/.local/bin to PATH\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n' >> "$HOME/.bashrc"
 fi
@@ -131,4 +144,5 @@ cat <<'DONE'
 
     Add features later:     local-agent setup          (or: local-agent setup voice)
     Switch the AI model:    local-agent model          (or the 🤖 button in the app)
+    Remove it all again:    local-agent uninstall      (or ☰ → Uninstall Local Agent… in the app)
 DONE

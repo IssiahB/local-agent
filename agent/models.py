@@ -86,6 +86,10 @@ def can_use_tools(host: str, name: str) -> bool | None:
 
 def pull(host: str, name: str, progress=None) -> None:
     """Download a model. progress(status: str, fraction: float | None) is called as it goes."""
+    try:
+        fresh = not is_installed(host, name)
+    except ModelError:
+        fresh = False
     c, h = _client(host)
     try:
         with c.stream("POST", f"{h}/api/pull", json={"model": name, "stream": True}) as r:
@@ -102,6 +106,9 @@ def pull(host: str, name: str, progress=None) -> None:
                 progress and progress(d.get("status", ""), (done / total) if total and done is not None else None)
     except httpx.HTTPError as e:
         raise ModelError(f"Download failed: {e}") from e
+    if fresh:   # remembered so `local-agent uninstall` can delete what we downloaded
+        from .uninstall import record
+        record("models", [name])
 
 
 def _pull_error(name: str, text: str) -> str:

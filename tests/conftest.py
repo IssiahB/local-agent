@@ -26,6 +26,13 @@ class FakeOllama:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def do_DELETE(self):
+                req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.other_posts.append(("DELETE " + self.path, req))
+                fake.models = [m for m in fake.models if m != req.get("model")]
+                self.send_response(200)
+                self.end_headers()
+
             def do_POST(self):
                 req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/api/pull":

@@ -1,12 +1,14 @@
-"""Dialogs: choose/download the AI model, and see/set up optional features (plugins)."""
+"""Dialogs: choose/download the AI model, see/set up optional features (plugins), and uninstall."""
 from __future__ import annotations
 
 import shutil
 import subprocess
+from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import models
 from ..system import IS_WINDOWS, venv_bin
@@ -132,14 +134,14 @@ def open_terminal(args: list[str]) -> bool:
     exe = venv_bin("local-agent") or "local-agent"
     if IS_WINDOWS:
         cmd = f"& '{exe}' {' '.join(args)}; Write-Host ''; Read-Host 'Done. Press Enter to close'"
-        subprocess.Popen(["powershell", "-NoExit", "-Command", cmd],
+        subprocess.Popen(["powershell", "-NoExit", "-Command", cmd], cwd=str(Path.home()),
                          creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10))
         return True
     line = f"'{exe}' {' '.join(args)}; echo; read -p 'Done. Press Enter to close.' _"
     for term, pre in (("x-terminal-emulator", ["-e"]), ("gnome-terminal", ["--"]), ("konsole", ["-e"]),
                       ("xfce4-terminal", ["-x"]), ("mate-terminal", ["-x"]), ("tilix", ["-e"]), ("xterm", ["-e"])):
         if shutil.which(term):
-            subprocess.Popen([term, *pre, "bash", "-c", line], start_new_session=True)
+            subprocess.Popen([term, *pre, "bash", "-c", line], start_new_session=True, cwd=str(Path.home()))
             return True
     return False
 
@@ -194,3 +196,77 @@ class PluginsDialog(QDialog):
             QApplication.clipboard().setText(f"local-agent setup {name}")
             QMessageBox.information(self, "Run in a terminal", "Couldn't open a terminal automatically. The command "
                                     f"was copied: paste it into a terminal.\n\nlocal-agent setup {name}")
+
+
+class UninstallDialog(QDialog):
+    """Remove Local Agent from this computer: shows what goes, lets the owner choose the shared/personal parts,
+    then runs `local-agent uninstall` in a terminal (it may need the password, and it closes this app)."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        from .. import uninstall
+        self.u = uninstall
+        self.setWindowTitle("Uninstall Local Agent")
+        self.resize(720, 560)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self.steps = uninstall.plan()
+        finally:
+            QApplication.restoreOverrideCursor()
+        lay = QVBoxLayout(self)
+        always = [s for s in self.steps if not s.key]
+        lay.addWidget(QLabel("<b>Always removed</b> (everything the app made):<br>" + "<br>".join(
+            f"✘ {s.title}" + (f" ({uninstall.human(s.size)})" if s.size else "") for s in always), wordWrap=True))
+        lay.addWidget(QLabel("<b>Also remove?</b> Ticked items are removed too. Things other programs may use, "
+                             "and things you made, start unticked unless Local Agent's installer added them.",
+                             wordWrap=True))
+        box = QWidget()
+        col = QVBoxLayout(box)
+        self.checks: dict[str, QCheckBox] = {}
+        for s in (s for s in self.steps if s.key):
+            cb = QCheckBox(s.title + (f"  ({uninstall.human(s.size)})" if s.size else ""))
+            cb.setChecked(s.default)
+            cb.setToolTip(s.detail)
+            col.addWidget(cb)
+            if s.note or s.detail:
+                note = QLabel((s.note + " " if s.note else "") + f"<span style='color:gray'>{s.detail[:300]}</span>",
+                              wordWrap=True)
+                note.setContentsMargins(24, 0, 0, 6)
+                col.addWidget(note)
+            self.checks[s.key] = cb
+        col.addStretch()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(box)
+        lay.addWidget(scroll, 1)
+        lay.addWidget(QLabel("A terminal window opens to finish (it may ask for your password) and this app closes. "
+                             "Terminal: <code>local-agent uninstall</code>", wordWrap=True))
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(QPushButton("Cancel", clicked=self.reject))
+        go = QPushButton("Uninstall…", clicked=self.start)
+        go.setStyleSheet("QPushButton { background: #c62828; color: white; padding: 4px 14px; }")
+        row.addWidget(go)
+        lay.addLayout(row)
+
+    def args(self) -> list[str]:
+        remove = [k for k, cb in self.checks.items() if cb.isChecked()]
+        keep = [k for k, cb in self.checks.items() if not cb.isChecked()]
+        out = ["uninstall", "--yes"]
+        if remove:
+            out += ["--remove", ",".join(remove)]
+        if keep:
+            out += ["--keep", ",".join(keep)]
+        return out
+
+    def start(self):
+        if QMessageBox.warning(self, "Uninstall Local Agent", "Remove Local Agent from this computer? This can't be "
+                               "undone.", QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
+            return
+        args = self.args()
+        if not open_terminal(args):
+            QApplication.clipboard().setText("local-agent " + " ".join(args))
+            QMessageBox.information(self, "Uninstall Local Agent", "Couldn't open a terminal. The command was "
+                                    "copied: paste it into a terminal and press Enter.")
+        self.accept()

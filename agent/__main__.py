@@ -286,6 +286,16 @@ def main(argv=None) -> int:
     md.add_argument("--vision", action="store_true", help="set the vision model instead of the main one")
     md.add_argument("--yes", "-y", action="store_true", help="download without asking")
     sub.add_parser("doctor", help="check that everything is installed")
+    un = sub.add_parser("uninstall", help="remove Local Agent from this computer, leaving nothing behind",
+                        description="Removes the app, its settings, memory, shortcuts and everything it installed. "
+                        "Things other programs may use (Ollama, Claude Code, system packages) and things you made "
+                        "(pictures, videos, your own plugins) are asked about one by one. Choices: models, ollama, "
+                        "ai_files, browser, claude, packages, pip_cache, outputs, plugins, source, python.")
+    un.add_argument("--yes", "-y", action="store_true", help="don't ask: use the suggested answers")
+    un.add_argument("--all", action="store_true", help="remove everything, including Ollama and your own files")
+    un.add_argument("--keep", default="", metavar="LIST", help="comma-separated choices to keep, e.g. ollama,outputs")
+    un.add_argument("--remove", default="", metavar="LIST", help="comma-separated choices to remove as well")
+    un.add_argument("--dry-run", action="store_true", help="only show what would be removed")
     for old, feature in (("setup-gmail", "gmail"), ("setup-images", "images"), ("setup-video", "video")):
         o = sub.add_parser(old, help=f"same as: local-agent setup {feature}")
         o.add_argument("--yes", "-y", action="store_true")
@@ -297,6 +307,9 @@ def main(argv=None) -> int:
     if args.cmd == "popup":
         from .ui.popup import run_popup
         return run_popup()
+    if args.cmd == "uninstall":
+        from .uninstall import main as uninstall_main
+        return uninstall_main(args)
     if args.cmd in ("setup-gmail", "setup-images", "setup-video"):
         return cmd_setup(args)
     return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup": cmd_setup,
