@@ -55,7 +55,7 @@ class ModelDialog(QDialog):
         for m in models.RECOMMENDED:
             fit = "" if not vram else ("✔ " if m.vram_gb <= vram + 0.5 else "✘ too big · ")
             got = "downloaded · " if m.name in have else f"{m.size_gb} GB · "
-            item = QListWidgetItem(f"{fit}{m.name}   ({got}{m.note})")
+            item = QListWidgetItem(f"{fit}{m.name}   ({got}{m.note} Licence: {m.license}.)")
             item.setData(Qt.UserRole, m.name)
             self.list.addItem(item)
         for name in sorted(have - {m.name for m in models.RECOMMENDED} - {vision}):
@@ -181,7 +181,8 @@ class PluginsDialog(QDialog):
         for r, f in enumerate(self.setup.FEATURES):
             ready = self.setup.status(f)
             self.table.setItem(r, 0, QTableWidgetItem(f.title))
-            self.table.setItem(r, 1, QTableWidgetItem(f"{f.what} Download: {f.size}." + (f" {f.note}" if f.note else "")))
+            self.table.setItem(r, 1, QTableWidgetItem(f"{f.what} Download: {f.size}." + (f" {f.note}" if f.note else "")
+                                                   + (f" Licence: {f.license}" if f.license else "")))
             self.table.setItem(r, 2, QTableWidgetItem("✔ ready" if ready else "not set up"))
             btn = QPushButton("Set up again" if ready else "Set up…")
             btn.clicked.connect(lambda _=False, n=f.name: self._run(n))

@@ -1,0 +1,11 @@
+Local Agent
+Copyright (c) 2026 Issiah Banda. Licensed under the MIT License (see LICENSE).
+
+Local Agent contains no third-party code or model weights. Optional features download third-party
+software and models at install time, each under its own licence (see THIRD_PARTY_LICENSES.md).
+
+Image generation (optional, `local-agent setup images`) uses SDXL-Turbo by default:
+  This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd.
+  All Rights Reserved.
+  Powered by Stability AI.
+  Licence: https://huggingface.co/stabilityai/sdxl-turbo/blob/main/LICENSE.md

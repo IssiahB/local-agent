@@ -4,6 +4,7 @@ from pathlib import Path
 
 def test_files_forgiving(make_agent, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows reads this one
     (tmp_path / "Documents").mkdir()
     (tmp_path / "Documents" / "Invoice-March.txt").write_text("total 42\n")
     agent, _ = make_agent()
@@ -29,6 +30,7 @@ def test_files_forgiving(make_agent, tmp_path, monkeypatch):
 
 def test_shell_forgiving(make_agent, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows reads this one
     agent, _ = make_agent()
     t = agent.registry.tools
     assert "doesn't exist" in t["run_shell"].func(agent.ctx, "pwd", cwd="/no/such/dir")

@@ -41,4 +41,4 @@ jobs:
           local-agent plugins
           local-agent setup --none
       - name: Tests
-        run: python -m pytest -q
+        run: python -X faulthandler -m pytest -v -p no:cacheprovider

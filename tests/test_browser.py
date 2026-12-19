@@ -73,6 +73,7 @@ def test_browser_flow(make_agent, site, tmp_path, monkeypatch):
         assert "PAGE:" in b.browser_read(ctx, part=2, scroll="bottom")
         # screenshot (phone size)
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows reads this one
         out = b.browser_screenshot(ctx, device="phone")
         assert out.startswith("Saved screenshot:") and Path(out.split(": ", 1)[1]).exists()
         # bad address

@@ -21,13 +21,15 @@ class ModelInfo:
     size_gb: float      # download size
     vram_gb: int        # graphics memory it needs to run well (with a 12k context)
     note: str
+    license: str = "Apache-2.0"  # the model's licence; see THIRD_PARTY_LICENSES.md
 
 
 # Tested-to-work choices (all support tool calling in Ollama). Any other Ollama model can be used too.
 RECOMMENDED = [
     ModelInfo("qwen3:4b", 2.5, 4, "Small and quick. For 4-6 GB GPUs or CPU-only computers."),
     ModelInfo("qwen3:8b", 5.2, 8, "Default. Best all-rounder for 8 GB GPUs."),
-    ModelInfo("llama3.1:8b", 4.9, 8, "Meta's Llama. Good at chat, weaker at multi-step tool use than Qwen3."),
+    ModelInfo("llama3.1:8b", 4.9, 8, "Meta's Llama. Good at chat, weaker at multi-step tool use than Qwen3.",
+              "Llama 3.1 Community License"),
     ModelInfo("granite3.3:8b", 4.9, 8, "IBM Granite. Careful and concise."),
     ModelInfo("qwen3:14b", 9.3, 12, "Smarter. Needs a 12 GB+ GPU."),
     ModelInfo("gpt-oss:20b", 14.0, 16, "OpenAI's open model. Strong reasoning; 16 GB+ GPU."),
@@ -36,7 +38,8 @@ RECOMMENDED = [
 DEFAULT_MODEL = "qwen3:8b"
 VISION_MODELS = [ModelInfo("qwen3-vl:8b", 6.1, 8, "Default vision model (screen control, looking at pictures)."),
                  ModelInfo("qwen2.5vl:7b", 6.0, 8, "Older, slightly smaller vision model."),
-                 ModelInfo("gemma3:4b", 3.3, 6, "Small vision model for smaller GPUs.")]
+                 ModelInfo("gemma3:4b", 3.3, 6, "Small vision model for smaller GPUs.",
+                           "Gemma Terms of Use")]
 
 
 class ModelError(Exception):

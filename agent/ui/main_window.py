@@ -216,7 +216,8 @@ class MainWindow(QMainWindow):
 
     def _tray(self):
         self.tray = None
-        if not QSystemTrayIcon.isSystemTrayAvailable():
+        # No tray without a real screen (headless/offscreen Qt); on Windows the native tray crashes there.
+        if QApplication.platformName() in ("offscreen", "minimal") or not QSystemTrayIcon.isSystemTrayAvailable():
             return
         self.tray = QSystemTrayIcon(app_icon(), self)
         m = QMenu()

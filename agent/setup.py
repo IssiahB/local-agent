@@ -168,6 +168,7 @@ class Feature:
     default: bool = True             # suggested answer in the installer
     note: str = ""                   # shown with the status (e.g. Wayland limitation)
     extra: list[str] = field(default_factory=list)  # pip extras with the same packages (see pyproject.toml)
+    license: str = ""              # licence of what it downloads, shown before you say yes (THIRD_PARTY_LICENSES.md)
 
 
 # ---- vision model
@@ -525,27 +526,38 @@ FEATURES: list[Feature] = [
     Feature("menu", "App menu entry", "Puts Local Agent in your " + ("Start menu" if IS_WINDOWS else "applications menu")
             + ".", "none", [], _menu_ok, _menu_install),
     Feature("vision", "Vision model", "Lets the agent see: look at the screen, check pictures and web pages.",
-            "about 6 GB", ["desktop", "images"], _vision_ok, _vision_install),
+            "about 6 GB", ["desktop", "images"], _vision_ok, _vision_install,
+            license="Qwen3-VL: Apache-2.0 (free, including commercial use)."),
     Feature("desktop", "Screen control", "Lets the agent move the mouse, type and press keys in other apps "
             "(it asks you first each time). Needs the vision model.",
             "small" if IS_WINDOWS else "small (xdotool, wmctrl, xclip)", ["desktop"], _desktop_ok, _desktop_install,
+            license="Open source (xdotool/wmctrl/xclip, or pyautogui on Windows): free to use.",
             note="" if IS_WINDOWS else "Linux: works in X11 sessions only (Wayland blocks it)."),
     Feature("browser", "Browser", "A real browser window the agent can drive: click, fill forms, read pages, test "
             "websites. Uses Google Chrome if you have it.", "small (or ~170 MB if Chrome isn't installed)",
-            ["browser"], _browser_ok, _browser_install, extra=["browser"]),
+            ["browser"], _browser_ok, _browser_install, extra=["browser"],
+            license="Playwright: Apache-2.0; Chromium: BSD-style. Free to use."),
     Feature("voice", "Voice", "Talk to the agent with your microphone and hear its replies (all on this computer).",
-            "about 250 MB", [], _voice_ok, _voice_install, extra=["voice"]),
+            "about 250 MB", [], _voice_ok, _voice_install, extra=["voice"],
+            license="faster-whisper and Whisper model: MIT; Piper: GPL-3.0 (run as a separate program); "
+            "the Lessac voice: Blizzard 2013 Lessac licence, check it before commercial use."),
     Feature("gmail", "Gmail", "Lets the agent read your email and write drafts (it can never send).",
-            "none (needs a Google app password)", ["gmail"], _gmail_ok, _gmail_install, default=False),
+            "none (needs a Google app password)", ["gmail"], _gmail_ok, _gmail_install, default=False,
+            license="Nothing to download; your use of Gmail follows Google's terms."),
     Feature("claude", "Ask Claude", "Lets the agent ask Claude for help on hard problems, using your own Claude "
             "Code login. Off until you switch it on in the app.", "small (needs a Claude subscription)",
-            ["claude_collab"], _claude_ok, _claude_install, default=False),
+            ["claude_collab"], _claude_ok, _claude_install, default=False,
+            license="Claude Code is Anthropic's software, under Anthropic's terms (not open source)."),
     Feature("images", "Image generation", "Makes pictures from descriptions with a free local model (SDXL-Turbo).",
             "about 12 GB (needs an NVIDIA GPU to be quick)", ["images"], _images_ok, _images_install,
-            default=False, extra=["images"]),
+            default=False, extra=["images"],
+            license="SDXL-Turbo: Stability AI Community License. Free for personal use and for businesses under "
+            "US$1M a year in revenue (commercial users register with Stability AI). Powered by Stability AI."),
     Feature("video", "Video generation", "Makes short video clips with a free local model (AnimateDiff-Lightning).",
             "about 9 GB, shared with images (needs an NVIDIA GPU)", ["video"], _video_ok, _video_install,
-            default=False, extra=["video"]),
+            default=False, extra=["video"],
+            license="AnimateDiff-Lightning and epiCRealism: CreativeML OpenRAIL-M (free, with rules on harmful "
+            "uses); Wan 2.1 (optional): Apache-2.0."),
     Feature("hotkey", "Quick-ask hotkey", "A keyboard shortcut that opens a small ask box from anywhere ("
             + ("Ctrl+Alt+A" if IS_WINDOWS else "Ctrl+Alt+Space") + ").", "none", [], _hotkey_ok, _hotkey_install),
     Feature("autostart", "Start at login", "Starts the agent quietly in the background when you log in.",
@@ -602,6 +614,8 @@ def wizard(assume: str | None = None, only: list[str] | None = None) -> int:
             print(f"  ✔ {f.title}: already set up")
             continue
         print(f"\n● {f.title} ({f.name}): {f.what}\n  Download: {f.size}." + (f" {f.note}" if f.note else ""))
+        if f.license:
+            print(f"  Licence: {f.license}")
         want = {"all": True, "none": False, "defaults": f.default}.get(assume or "", None)
         if want is None:
             want = ask(f"  Set up {f.title}?", f.default)

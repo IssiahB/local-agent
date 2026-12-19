@@ -126,6 +126,8 @@ def cmd_setup(args) -> int:
         ok = True
         for f in features:
             print(f"{f.title}: {f.what}\nDownload: {f.size}." + (f" {f.note}" if f.note else ""))
+            if f.license:
+                print(f"Licence: {f.license}")
             if not args.yes and not setup.ask("Continue?", True):
                 continue
             ok &= setup.setup_one(f, yes=args.yes)
@@ -182,7 +184,7 @@ def cmd_model(args) -> int:
         print("\nRecommended (any Ollama model works too: https://ollama.com/library):")
         for r in models.RECOMMENDED:
             fit = "" if not vram else ("  ✔ fits your GPU" if r.vram_gb <= vram + 0.5 else "  ✘ too big for your GPU")
-            print(f"    {r.name:<28} {r.size_gb:>5} GB  {r.note}{fit}")
+            print(f"    {r.name:<28} {r.size_gb:>5} GB  {r.note} [{r.license}]{fit}")
         print("\nSwitch:  local-agent model use <name>      (downloads it first if needed)")
         return 0
     if not args.name:

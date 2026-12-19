@@ -1,5 +1,6 @@
 """Optional-feature setup, plugin on/off, model switching (CLI + agent), and cross-platform paths."""
 import sys
+from pathlib import Path
 import tomllib
 
 import pytest
@@ -183,3 +184,17 @@ def test_windows_for_real(tmp_path, make_agent):
     assert setup.windows_shortcut(lnk, sys.executable, ["-m", "agent", "gui"]) and lnk.exists()
     icon = setup._icon_file()
     assert icon.suffix == ".ico" and icon.exists() and icon.stat().st_size > 1000
+
+
+def test_every_download_names_its_licence():
+    from agent import models, setup
+    for f in setup.FEATURES:
+        if f.size != "none" and f.name not in ("menu", "hotkey", "autostart"):
+            assert f.license, f"{f.name} must say what licence its downloads have"
+    for m in models.RECOMMENDED + models.VISION_MODELS:
+        assert m.license
+    root = Path(__file__).resolve().parent.parent
+    listed = (root / "THIRD_PARTY_LICENSES.md").read_text()
+    for m in models.RECOMMENDED + models.VISION_MODELS:
+        assert m.name.split(":")[0] in listed, m.name
+    assert "Powered by Stability AI" in (root / "NOTICE").read_text()

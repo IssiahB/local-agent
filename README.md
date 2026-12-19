@@ -185,8 +185,9 @@ Claude subscription; everything else in Local Agent is free.
 
 Free, open models through Hugging Face [diffusers](https://github.com/huggingface/diffusers):
 
-- **Images:** [SDXL-Turbo](https://huggingface.co/stabilityai/sdxl-turbo) by default (Stability AI Community
-  License: free for personal and small-business use). Use any diffusers model via `[images] model` in the settings.
+- **Images:** [SDXL-Turbo](https://huggingface.co/stabilityai/sdxl-turbo) by default, *Powered by Stability AI*
+  (Stability AI Community License: free for personal use and for businesses under US$1M a year, which must
+  [register](https://stability.ai/community-license)). Use any diffusers model via `[images] model` in the settings.
 - **Video:** [AnimateDiff-Lightning](https://huggingface.co/ByteDance/AnimateDiff-Lightning) (2-second clips
   in under a minute), or set `[video] engine = "wan"` for [Wan 2.1](https://github.com/Wan-Video/Wan2.1)
   (Apache-2.0: better quality, ~20 GB, several minutes per clip).
@@ -216,15 +217,15 @@ local-agent model pull qwen3:14b         # download without switching
 
 In `local-agent chat`, type `/model llama3.1:8b`.
 
-| Model | Download | GPU memory | Notes |
-|---|---|---|---|
-| `qwen3:4b` | 2.5 GB | 4 GB+ | Small and quick; good for CPU-only computers |
-| `qwen3:8b` | 5.2 GB | 8 GB | **Default.** Best all-rounder for 8 GB GPUs |
-| `llama3.1:8b` | 4.9 GB | 8 GB | Good at chat, weaker at multi-step tool use |
-| `granite3.3:8b` | 4.9 GB | 8 GB | Careful and concise |
-| `qwen3:14b` | 9.3 GB | 12 GB | Smarter |
-| `gpt-oss:20b` | 14 GB | 16 GB | Strong reasoning |
-| `qwen3:30b-a3b` | 19 GB | 20 GB+ | Very capable, fast for its size |
+| Model | Download | GPU memory | Notes | Licence |
+|---|---|---|---|---|
+| `qwen3:4b` | 2.5 GB | 4 GB+ | Small and quick; good for CPU-only computers | Apache-2.0 |
+| `qwen3:8b` | 5.2 GB | 8 GB | **Default.** Best all-rounder for 8 GB GPUs | Apache-2.0 |
+| `llama3.1:8b` | 4.9 GB | 8 GB | Good at chat, weaker at multi-step tool use | Llama 3.1 Community License |
+| `granite3.3:8b` | 4.9 GB | 8 GB | Careful and concise | Apache-2.0 |
+| `qwen3:14b` | 9.3 GB | 12 GB | Smarter | Apache-2.0 |
+| `gpt-oss:20b` | 14 GB | 16 GB | Strong reasoning | Apache-2.0 |
+| `qwen3:30b-a3b` | 19 GB | 20 GB+ | Very capable, fast for its size | Apache-2.0 |
 
 Qwen3 models get their recommended sampling settings automatically; other models use their creators'
 defaults. The context size (`num_ctx`, default 12288) is in `[llm]` in the settings. Lower it if a model
@@ -389,5 +390,8 @@ parameters, forgiving inputs, clear error messages that say what to do next.
 
 ## License
 
-[MIT](LICENSE). Models and optional components have their own licenses (Qwen3: Apache-2.0; SDXL-Turbo: Stability AI
-Community License; AnimateDiff-Lightning and Stable Diffusion 1.5 models: CreativeML OpenRAIL-M; Wan 2.1: Apache-2.0). Check them before commercial use.
+Local Agent is [MIT](LICENSE) licensed. The repository holds no third-party code or model weights: optional
+features download them when you set them up, and the installer shows each one's licence before you say yes.
+The defaults (Qwen3 and Qwen3-VL) are Apache-2.0. Image and video models and the default voice have extra
+terms for commercial use. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for the full list, and
+[NOTICE](NOTICE) for required attributions.
