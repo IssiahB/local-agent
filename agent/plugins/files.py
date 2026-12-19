@@ -17,7 +17,8 @@ GUIDE = (
 )
 
 _SENSITIVE = (".ssh", ".gnupg", ".password-store", "keyrings", ".mozilla", ".config/google-chrome",
-              ".aws", ".kube", ".netrc", ".env", "id_rsa", "id_ed25519", "secrets")
+              ".aws", ".kube", ".netrc", ".env", "id_rsa", "id_ed25519", "secrets", "recovery code", "/secure",
+              "password", "private key", "/.local/share/local-agent/browser-profile")
 _SKIP_DIRS = {"node_modules", "__pycache__", ".venv", "venv", ".git", "site-packages", ".cache", "snap"}
 
 
@@ -52,7 +53,7 @@ def not_found(p: Path) -> str:
 
 
 def _read_risk(args):
-    p = str(resolve(args.get("path")))
+    p = str(resolve(args.get("path"))).lower()
     if any(s in p for s in _SENSITIVE):
         return "ask!", "⚠ This path may contain passwords or keys."
     return "auto", ""

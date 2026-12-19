@@ -19,6 +19,10 @@ temperature = "auto"              # "auto" = Qwen3's recommended settings for th
 keep_alive = "15m"                # keep model in VRAM this long after last use
 max_tool_output_chars = 6000
 
+[autonomous]
+# "Run on its own": the agent picks its own tasks. Permission prompts still apply.
+max_rounds = 5            # tasks per session before it wraps up (it may stop sooner)
+
 [permissions]
 # Per-tool override: "auto" (no prompt), "ask" (confirm each time), "deny" (disabled).
 # Defaults are set by each plugin; uncomment to override.

@@ -49,6 +49,19 @@ def cmd_ask(args) -> int:
     return 0
 
 
+def cmd_auto(args) -> int:
+    """Autonomous mode in the terminal: the agent picks its own tasks. Ctrl+C stops it."""
+    from .core import Agent
+    agent = Agent()
+    print("Running on its own. It still asks before risky actions. Ctrl+C to stop.")
+    try:
+        agent.autonomous(args.rounds, on_round=lambda i, n, label: print(f"\n\n━━ {label} ━━"))
+    except KeyboardInterrupt:
+        agent.stop()
+    print()
+    return 0
+
+
 def cmd_doctor(args) -> int:
     from .core import Agent
     from .llm import LLMError
@@ -155,6 +168,8 @@ def main(argv=None) -> int:
     sub.add_parser("chat", help="chat in the terminal")
     a = sub.add_parser("ask", help="one-shot question from the terminal")
     a.add_argument("text", nargs="+")
+    au = sub.add_parser("auto", help="let the agent run on its own (it picks its own tasks)")
+    au.add_argument("--rounds", type=int, default=None, help="tasks before it wraps up (default: config, 5)")
     sub.add_parser("doctor", help="check that everything is installed")
     sub.add_parser("setup-gmail", help="connect your Gmail (read + drafts)")
     args = p.parse_args(argv)
@@ -164,7 +179,7 @@ def main(argv=None) -> int:
     if args.cmd == "popup":
         from .ui.popup import run_popup
         return run_popup()
-    return {"chat": cmd_chat, "ask": cmd_ask, "doctor": cmd_doctor, "setup-gmail": cmd_setup_gmail}[args.cmd](args)
+    return {"chat": cmd_chat, "ask": cmd_ask, "auto": cmd_auto, "doctor": cmd_doctor, "setup-gmail": cmd_setup_gmail}[args.cmd](args)
 
 
 if __name__ == "__main__":

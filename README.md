@@ -50,6 +50,7 @@ or run `sudo apt clean` first.
 | Quick ask from anywhere | **Ctrl+Alt+Space**, or `local-agent popup` |
 | Terminal chat | `local-agent chat` |
 | One-shot question | `local-agent ask "what's using my disk space?"` |
+| Let it run on its own | **▶ Run on its own** in the window, or `local-agent auto --rounds 3` |
 | Voice | Click **🎤 Talk** (or press Ctrl+M) in the window, speak, then click again to send. Tick **Speak replies** to hear the answers. |
 
 Example requests:
@@ -65,6 +66,21 @@ The header has four toggles:
 - **✦ Ask Claude:** see below.
 - **🔊 Speak:** reads answers aloud.
 - **💭 Thoughts:** shows or hides the live reasoning and tool-call panel.
+
+### Run on its own (autonomous mode)
+
+**▶ Run on its own** starts the agent with no request. It works in rounds. In each round it picks one useful
+task, based on the Introduction, its memories and what it can see on your computer and accounts. It does the
+task and reports back under a bold title. It stops when it runs out of ideas, after `[autonomous] max_rounds`
+rounds (5 by default) or when you press **■ Stop**, and ends with a short wrap-up.
+
+- It keeps its full **memory**. Memories guide what it chooses, and it can save new facts. After each
+  autonomous session it also saves a one-line note of what it did (tagged `autonomous`, last 3 kept), so the
+  next session builds on it instead of repeating itself.
+- **Permissions still apply:** you'll get the same prompts as usual. Deny one and it moves on to something else.
+- It's told to look and report rather than change things: it suggests sending, deleting, installing or changing
+  settings instead of doing them. It's also told to stay out of private areas. As a backstop, reading any path
+  that contains words like `password`, `recovery code`, `secure`, `.ssh` or `secrets` always asks first.
 
 Replies are rendered as Markdown: headings, lists, tables and highlighted code. The agent is told this, so it
 formats its answers to be easy to scan. Switch between the **dark and light themes** from the ☰ menu, or set

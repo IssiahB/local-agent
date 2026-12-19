@@ -72,3 +72,21 @@ class Worker(QThread):
         except Exception as e:  # never kill the GUI
             self.agent.hooks.on_event("error", f"{type(e).__name__}: {e}")
             self.finished_text.emit("")
+
+
+class AutoWorker(QThread):
+    """Runs the agent in autonomous mode (it picks its own tasks); emits round_started before each round."""
+    finished_text = Signal(str)
+    round_started = Signal(int, int, str)
+
+    def __init__(self, agent: Agent, rounds: int | None = None):
+        super().__init__()
+        self.agent, self.rounds = agent, rounds
+
+    def run(self):
+        try:
+            answers = self.agent.autonomous(self.rounds, on_round=lambda i, n, label: self.round_started.emit(i, n, label))
+            self.finished_text.emit(answers[-1] if answers else "")
+        except Exception as e:  # never kill the GUI
+            self.agent.hooks.on_event("error", f"{type(e).__name__}: {e}")
+            self.finished_text.emit("")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import traceback
 from dataclasses import dataclass
@@ -14,6 +15,35 @@ from .memory import Memory, ThoughtLog, build_system_prompt
 from .plugins import Registry, Tool
 
 log = logging.getLogger(__name__)
+
+
+AUTONOMOUS_KICKOFF = """[Autonomous mode: the owner started you WITHOUT a request, to see what you do on your own.]
+
+Choose something genuinely useful for the owner, based on "About your owner", your memories, and what you can
+observe on this computer and in their connected accounts. Ideas: summarise new email and flag anything urgent;
+check disk space, memory or pending updates; check their GitHub repositories or website for problems; spot
+clutter in Downloads; learn useful facts about their setup and save them with `remember`.
+
+Rules for autonomous mode:
+- Do ONE task per round, start to finish, then report it: a **bold title**, what you did, what you found, and
+  at most one suggestion.
+- Look and report; don't change things. Never send, buy, delete, install, or change settings: suggest it
+  instead. Permission prompts still apply; if the owner denies something, move on to another task.
+- Stay out of private areas (passwords, recovery codes, keys, finances, folders like "Secure") and don't read
+  personal documents unless clearly relevant to a task.
+- Your memories are yours to use: build on what you know about the owner. Memories tagged [... autonomous]
+  list what you did in earlier autonomous sessions: pick something new, or re-check only if it's worth it.
+- Save useful new facts with `remember` as you go. Don't repeat a task you already did in this session.
+
+This is round 1 of {rounds}. Pick your first task now."""
+
+AUTONOMOUS_NEXT = """[Autonomous mode] Round {i} of {rounds}. Pick the next most useful task: a different one from the
+earlier rounds. If nothing worthwhile is left, reply starting with "Nothing more to do" and stop."""
+
+AUTONOMOUS_SUMMARY = """[Autonomous mode] Session over. Without using tools, give the owner a short wrap-up: a bullet per task
+you did with the key finding, then your single most useful suggestion."""
+
+AUTONOMOUS_DONE = "nothing more to do"
 
 
 class Hooks(Protocol):
@@ -183,17 +213,61 @@ class Agent:
         self.history: list[dict] = []
         self.session_allowed: set[str] = set()
         self._stop = threading.Event()
+        self._auto_cancel = threading.Event()  # Stop also ends autonomous mode (run() clears _stop each round)
 
     # ---- public API -------------------------------------------------------
     def stop(self) -> None:
         self._stop.set()
+        self._auto_cancel.set()
 
     def reset(self) -> None:
         self.history.clear()
         self.session_allowed.clear()
         self.thoughts.write("session", "conversation cleared")
 
-    def run(self, user_text: str, images: list[str] | None = None) -> str:
+    def autonomous(self, rounds: int | None = None, on_round=None) -> list[str]:
+        """Let the agent choose its own tasks for up to `rounds` rounds, then summarise.
+        on_round(i, total, label) is called before each round (for the UI). Permissions still apply."""
+        rounds = max(1, int(rounds or self.config.get("autonomous.max_rounds", 5)))
+        answers = []
+        self._auto_cancel.clear()
+        self.thoughts.write("session", f"autonomous mode started ({rounds} rounds max)")
+        for i in range(1, rounds + 1):
+            if self._auto_cancel.is_set():
+                break
+            on_round and on_round(i, rounds, f"Round {i} of {rounds}")
+            if self._auto_cancel.is_set():
+                break
+            prompt = AUTONOMOUS_KICKOFF.format(rounds=rounds) if i == 1 else AUTONOMOUS_NEXT.format(i=i, rounds=rounds)
+            answer = self.run(prompt)
+            answers.append(answer)
+            if self._auto_cancel.is_set() or answer.startswith("Error:"):
+                self._journal(answers)
+                return answers
+            if AUTONOMOUS_DONE in answer.lower()[:200]:
+                break
+        if len(answers) > 1 and not self._auto_cancel.is_set():
+            on_round and on_round(0, rounds, "Wrap-up")
+            answers.append(self.run(AUTONOMOUS_SUMMARY, offer_tools=False))
+        self._journal(answers)
+        self.thoughts.write("session", "autonomous mode finished")
+        return answers
+
+    def _journal(self, answers: list[str], keep: int = 3) -> None:
+        """Remember what this autonomous session did, so the next one builds on it (keeps the last `keep`)."""
+        titles = []
+        for a in answers:
+            m = re.search(r"\*\*(.+?)\*\*", a or "")
+            if m and AUTONOMOUS_DONE not in a.lower()[:200] and m.group(1).strip(" :") not in titles:
+                titles.append(m.group(1).strip(" :"))
+        if not titles:
+            return
+        old = [e for e in self.memory.entries() if " autonomous] " in e]
+        for e in old[: max(0, len(old) - keep + 1)]:
+            self.memory.remove(e.split("] ", 1)[-1])
+        self.memory.add("Autonomous session did: " + "; ".join(titles[:6]), category="autonomous")
+
+    def run(self, user_text: str, images: list[str] | None = None, offer_tools: bool = True) -> str:
         """Handle one user request. Returns the final answer text."""
         self._stop.clear()
         if self.config.reload_if_changed():
@@ -207,12 +281,12 @@ class Agent:
         try:
             for step in range(max_steps + 1):
                 tools = self.registry.visible(self.ctx)
-                offer_tools = step < max_steps
-                if not offer_tools:
+                use_tools = offer_tools and step < max_steps
+                if offer_tools and not use_tools:
                     self.history.append({"role": "user", "content":
                         "[system] Step limit reached. Stop using tools. Summarise what you did, what's left, "
                         "and suggest how to continue (e.g. asking Claude, or the owner doing a step)."})
-                reply = self._call_model(tools if offer_tools else [])
+                reply = self._call_model(tools if use_tools else [])
                 if self._stop.is_set():
                     self.history.append(reply.as_message())
                     self.hooks.on_event("done", reply.content + "\n[stopped]")

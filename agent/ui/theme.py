@@ -114,7 +114,7 @@ TOOL_LABELS = {
 
 
 def render_transcript(items: list, p: dict, name: str, busy: bool) -> str:
-    """items: [role, text] where role is user | assistant | tool | error."""
+    """items: [role, text] where role is user | assistant | tool | error | note."""
     out = [f'<html><body style="color:{p["text"]};">']
     prev = None
     for i, (role, text) in enumerate(items):
@@ -136,6 +136,9 @@ def render_transcript(items: list, p: dict, name: str, busy: bool) -> str:
                 out.append(f'<p style="margin-top:16px; margin-bottom:2px; color:{p["accent"]}; font-weight:600;">{html.escape(name)}</p>')
             out.append(f'<p style="margin-top:2px; margin-bottom:2px; color:{p["muted"]}; font-size:9.5pt;">'
                        f'<span style="background-color:{p["surface2"]};">&nbsp;⚙ {html.escape(TOOL_LABELS.get(text, text))}&nbsp;</span></p>')
+        elif role == "note":
+            out.append(f'<p align="center" style="margin-top:20px; margin-bottom:4px; color:{p["muted"]}; font-size:9.5pt;">'
+                       f'<span style="background-color:{p["surface2"]};">&nbsp;▶ {html.escape(text)}&nbsp;</span></p>')
         elif role == "error":
             out.append(f'<table width="100%" cellpadding="10" cellspacing="0" style="margin-top:12px;" bgcolor="{p["surface"]}">'
                        f'<tr><td style="color:{p["bad"]};">⚠ {html.escape(text)}</td></tr></table>')

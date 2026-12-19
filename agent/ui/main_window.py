@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainW
 from .. import config as cfg
 from ..core import Agent
 from ..llm import LLMError
-from .common import Bridge, Worker, clean
+from .common import AutoWorker, Bridge, Worker, clean
 from .theme import palette, render_transcript, stylesheet, welcome_html
 
 SUGGESTIONS = [
@@ -126,6 +126,10 @@ class MainWindow(QMainWindow):
         for b in (self.think_cb, self.claude_cb, self.speak_cb, self.thoughts_btn):
             hl.addWidget(b)
         hl.addSpacing(10)
+        self.auto_btn = QPushButton("▶ Run on its own", clicked=self.run_autonomous)
+        self.auto_btn.setToolTip("Let the agent choose useful tasks by itself, without a request.\n"
+                                 "It still asks permission for anything risky. Stop ends it.")
+        hl.addWidget(self.auto_btn)
         new_btn = QPushButton("New chat", clicked=self.new_chat)
         new_btn.setToolTip("Start a fresh conversation (memory is kept)")
         menu_btn = QPushButton("☰")
@@ -314,19 +318,43 @@ class MainWindow(QMainWindow):
         self.worker.finished_text.connect(self._finished)
         self.worker.start()
 
+    def run_autonomous(self):
+        if self.worker and self.worker.isRunning():
+            return
+        self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
+        self._busy(True)
+        self.worker = AutoWorker(self.agent)
+        self.worker.round_started.connect(self._auto_round)
+        self.worker.finished_text.connect(self._finished)
+        self.worker.start()
+
+    def _auto_round(self, i: int, n: int, label: str):
+        text = f"Running on its own · {label}" if i <= 1 and label != "Wrap-up" else label
+        tb = self.thoughts.verticalScrollBar()
+        tb.setValue(tb.maximum())
+        if i > 1 or label == "Wrap-up":
+            self._thought_done()
+        self._thought_header(f"[Autonomous] {label}")
+        self.transcript += [["note", text], ["assistant", ""]]
+        self._dirty = True
+
     def _busy(self, on: bool):
+        self.auto_btn.setEnabled(not on)
         self.send_btn.setEnabled(not on)
         self.stop_btn.setEnabled(on)
         self.input.setReadOnly(on)
         if on:
             self.set_status("Thinking…", "busy")
 
-    def _finished(self, text: str):
-        self._busy(False)
+    def _thought_done(self):
         secs = time.monotonic() - getattr(self, "_t0", time.monotonic())
         n = getattr(self, "_tool_count", 0)
         self._thought("\n✓ Done in " + f"{secs:.1f} s" + (f" · {n} tool call{'s' if n != 1 else ''}" if n else "")
                       + "\n", "done")
+
+    def _finished(self, text: str):
+        self._busy(False)
+        self._thought_done()
         if self.transcript and self.transcript[-1][0] == "assistant" and not self.transcript[-1][1].strip() and text:
             self.transcript[-1][1] = text
         self._dirty = True

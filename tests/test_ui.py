@@ -76,3 +76,30 @@ def test_panels_keep_scroll_position_while_streaming(make_agent, fake_ollama):
     tb.setValue(tb.maximum())            # back at the bottom: follows again
     w.on_event("thinking", "x\n" * 20)
     assert tb.value() == tb.maximum()
+
+
+def test_run_on_its_own_button(make_agent, fake_ollama):
+    import time
+    from agent import config as cfg
+    from PySide6.QtWidgets import QApplication
+    cfg.ensure_user_files()
+    cfg.CONFIG_FILE.write_text(f'[llm]\nhost = "{fake_ollama.url}"\n[autonomous]\nmax_rounds = 2\n')
+    app = QApplication.instance() or QApplication([])
+    from agent.ui.main_window import MainWindow
+    from agent.ui.theme import render_transcript, PALETTES
+    w = MainWindow()
+    fake_ollama.replies += [{"content": "**Disk check** fine"}, {"content": "**Updates** none"},
+                            {"content": "- Disk fine\n- No updates"}]
+    w.auto_btn.click()
+    assert not w.auto_btn.isEnabled() and w.stop_btn.isEnabled()
+    t = time.monotonic()
+    while w.worker.isRunning() and time.monotonic() - t < 20:
+        app.processEvents()
+        time.sleep(0.02)
+    app.processEvents()
+    notes = [x[1] for x in w.transcript if x[0] == "note"]
+    assert notes == ["Running on its own · Round 1 of 2", "Round 2 of 2", "Wrap-up"]
+    assert w.auto_btn.isEnabled() and not w.stop_btn.isEnabled()
+    assert "[Autonomous] Round 2 of 2" in w.thoughts.toPlainText()
+    assert "▶ Round 2 of 2" in render_transcript(w.transcript, PALETTES["dark"], "Atlas", False)
+    assert "Autonomous mode" not in render_transcript(w.transcript, PALETTES["dark"], "Atlas", False)
