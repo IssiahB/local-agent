@@ -12,18 +12,21 @@ from importlib import resources
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QKeySequence, QShortcut, QTextCharFormat,
                            QTextCursor)
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QPlainTextEdit,
-                               QPushButton, QSplitter, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMenu,
+                               QPlainTextEdit, QPushButton, QSplitter, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget)
 
 from .. import config as cfg
 from ..config import save_setting  # noqa: F401 (re-exported for older code)
-from ..core import Agent
+from ..core import MAX_AUTO_MINUTES, Agent
 from ..system import notify, open_path
 from ..llm import LLMError
 from ..remote.hub import Hub, HubHooks
 from .common import AutoWorker, Bridge, Worker, clean
 from .dialogs import ModelDialog, PhoneDialog, PluginsDialog, UninstallDialog
 from .theme import palette, render_transcript, stylesheet, welcome_html
+
+AUTO_LABEL = "▶ Run on its own"
+AUTO_MINUTES = (2, 5, 10)
 
 SUGGESTIONS = [
     "Summarize my unread emails from today",
@@ -138,9 +141,16 @@ class MainWindow(QMainWindow):
         for b in (self.model_btn, self.think_cb, self.claude_cb, self.speak_cb, self.thoughts_btn):
             hl.addWidget(b)
         hl.addSpacing(10)
-        self.auto_btn = QPushButton("▶ Run on its own", clicked=self.run_autonomous)
-        self.auto_btn.setToolTip("Give the agent free time: no request, it does whatever it wants.\n"
+        self.auto_btn = QPushButton(AUTO_LABEL)
+        self.auto_btn.setToolTip("Let the model run for a set time with no prompt, memories or instructions.\n"
                                  "It still asks permission for anything risky. Stop ends it.")
+        auto_menu = QMenu(self.auto_btn)
+        for m in AUTO_MINUTES:
+            auto_menu.addAction(f"{m} minutes", lambda m=m: self.run_autonomous(m))
+        auto_menu.addAction("Custom…", self._custom_minutes)
+        self.auto_btn.setMenu(auto_menu)
+        self._auto_until = 0.0
+        self._auto_timer = QTimer(self, interval=500, timeout=self._show_time_left)
         hl.addWidget(self.auto_btn)
         new_btn = QPushButton("New chat", clicked=self.new_chat)
         new_btn.setToolTip("Start a fresh conversation (memory is kept)")
@@ -372,7 +382,7 @@ class MainWindow(QMainWindow):
         if job["kind"] == "run":
             started = self.send(job.get("display") or job["text"], job=job)
         elif job["kind"] == "auto":
-            started = self.run_autonomous(job.get("rounds"))
+            started = self.run_autonomous(job.get("minutes"))
         elif job["kind"] == "new":
             self.new_chat()
             return
@@ -406,26 +416,31 @@ class MainWindow(QMainWindow):
         self.worker.start()
         return True
 
-    def run_autonomous(self, rounds: int | None = None) -> bool:
+    def run_autonomous(self, minutes: float | None = None) -> bool:
         if self.worker and self.worker.isRunning():
             return False
         self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
         self._busy(True)
-        self.worker = AutoWorker(self.agent, rounds)
-        self.worker.round_started.connect(self._auto_round)
+        self.worker = AutoWorker(self.agent, minutes)
         self.worker.finished_text.connect(self._finished)
         self.worker.start()
         return True
 
-    def _auto_round(self, i: int, n: int, label: str):
-        text = f"Running on its own · {label}" if i <= 1 else label
-        tb = self.thoughts.verticalScrollBar()
-        tb.setValue(tb.maximum())
-        if i > 1:
-            self._thought_done()
-        self._thought_header(f"[Free time] {label}")
-        self.transcript += [["note", text], ["assistant", ""]]
+    def _custom_minutes(self):
+        minutes, ok = QInputDialog.getInt(self, "Run on its own", "How many minutes?", 15, 1, MAX_AUTO_MINUTES)
+        if ok:
+            self.run_autonomous(minutes)
+
+    def _auto_note(self, text: str):
+        """A line in the chat while it runs on its own: the start, each nudge, the end."""
+        if self.transcript and self.transcript[-1][0] == "assistant" and not self.transcript[-1][1].strip():
+            self.transcript.pop()
+        self.transcript.append(["note", text])
         self._dirty = True
+
+    def _show_time_left(self):
+        left = max(0, round(self._auto_until - time.monotonic()))
+        self.auto_btn.setText(f"⏳ {left // 60}:{left % 60:02d} left")
 
     def _busy(self, on: bool):
         self.hub.set_busy(on)
@@ -443,6 +458,8 @@ class MainWindow(QMainWindow):
                       + "\n", "done")
 
     def _finished(self, text: str):
+        self._auto_timer.stop()
+        self.auto_btn.setText(AUTO_LABEL)
         self._busy(False)
         self._thought_done()
         if self.transcript and self.transcript[-1][0] == "assistant" and not self.transcript[-1][1].strip() and text:
@@ -495,6 +512,18 @@ class MainWindow(QMainWindow):
             self.transcript.append(["video", f"{data['video']}\n{data.get('preview', '')}"])
             self._thought(f"   🎞 {data['video']}\n", "result")
             self._dirty = True
+        elif kind == "auto_start":
+            self._auto_until = time.monotonic() + data["minutes"] * 60
+            self._show_time_left()
+            self._auto_timer.start()
+            self._thought_header(f"Running on its own · {data['label']}")
+            self._auto_note(f"Running on its own · {data['label']}")
+        elif kind == "auto_idle":
+            self._thought_done()
+            self._thought_header(data["text"])
+            self._auto_note(data["text"])
+        elif kind == "auto_done":
+            self._auto_note(data["text"])
         elif kind == "status":
             self.set_status(str(data), "busy")
         elif kind == "error":

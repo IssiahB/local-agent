@@ -15,7 +15,7 @@ Runs on **Linux** and **Windows 10/11**.
   commands always ask.
 - **Plug-and-play models:** use any Ollama model and switch with one click or one command.
 - **Install only what you want:** the installer asks about each optional feature, and you can add any of them later.
-- **Desktop app, quick-ask hotkey, terminal chat and voice,** plus a "free time" mode where it does whatever it likes.
+- **Desktop app, quick-ask hotkey, terminal chat and voice,** plus a "run on its own" mode: the bare model, no prompt, for as long as you choose.
 
 > **Heads-up:** this is an agent that can act on your computer. Read the permission prompts before you click
 > Allow. Small local models make mistakes.
@@ -241,7 +241,7 @@ runs out of GPU memory.
 | **Quick ask** | The hotkey (`local-agent setup hotkey`), or `local-agent popup` |
 | **Terminal** | `local-agent chat` for a conversation, `local-agent ask "what's using my disk space?"` for one question |
 | **Voice** | 🎤 in the app (Ctrl+M) |
-| **Free time** | **▶ Run on its own**, or `local-agent auto`: no request, it does whatever it wants (permissions still apply) |
+| **On its own** | **▶ Run on its own** and pick 2, 5, 10 or your own number of minutes, or `local-agent auto --minutes 10` (permissions still apply) |
 
 Header toggles: **🧠 Deep thinking** (reasons step by step; smarter, slower), **✦ Ask Claude**, **🔊 Speak**,
 **💭 Thoughts** (the live panel of its reasoning and every tool call, also saved to `thoughts.log`).
@@ -250,9 +250,13 @@ Things to try: *"Summarise today's unread emails"*, *"What's eating my disk spac
 downloaded this week and move them to Documents/Receipts"*, *"Open my website and check the contact form
 works"*, *"Remember that my main project is in ~/code/shop"*.
 
-**Free time** (▶ Run on its own) gives the agent no task, only its memory, tools and *"Do whatever you
-want."* It runs for up to `[autonomous] max_rounds` turns (default 5) or until it says it's done, and it
-saves a note to its memory about what it did.
+**Run on its own** lets the bare model run for the time you pick, with no input: no prompt, introduction,
+memories, plugin guides or earlier chat. It starts from an empty message and has its tools (all except the
+memory ones). If it stops before the time is up, it gets *"You are idle, continue"* and nothing else. When the
+time is up it's cut off, and a permission request nobody answered counts as a no. Nothing is saved to its
+memory; the chat and `thoughts.log` show what it did, and you can ask it about it afterwards. Permission
+prompts work as always, but the usual advice in its instructions (such as not trusting text on web pages) isn't
+there in this mode, so read what it asks before you allow it.
 
 ## Use it from your phone
 
@@ -262,7 +266,7 @@ Chrome, no Play Store needed). It works from anywhere: at home, on mobile data, 
 **What it can do:** chat (one conversation, shared with the PC window), allow or deny the agent's requests
 (also from a notification while the app is closed), hands-free voice (your speech is turned into text on the
 PC), send photos and files (they're saved to `~/Downloads/from-phone`), get notified when a reply is ready,
-start free time, and **📷 Live**: point the camera at something and talk. Each time you speak, a picture from
+let it run on its own, and **📷 Live**: point the camera at something and talk. Each time you speak, a picture from
 the camera goes with your words, so the agent can help you with what's in front of you.
 
 **Set up once:**

@@ -63,13 +63,25 @@ def cmd_ask(args) -> int:
     return 0
 
 
-def cmd_auto(args) -> int:
-    """Autonomous mode in the terminal: the agent picks its own tasks. Ctrl+C stops it."""
-    from .core import Agent
-    agent = Agent()
-    print("Running on its own. It still asks before risky actions. Ctrl+C to stop.")
+def _minutes(text: str) -> float:
+    from .core import MAX_AUTO_MINUTES
     try:
-        agent.autonomous(args.rounds, on_round=lambda i, n, label: print(f"\n\n━━ {label} ━━"))
+        value = float(text)
+    except ValueError:
+        value = 0
+    if not 0 < value <= MAX_AUTO_MINUTES:
+        raise argparse.ArgumentTypeError(f"choose between 1 and {MAX_AUTO_MINUTES} minutes")
+    return value
+
+
+def cmd_auto(args) -> int:
+    """Run on its own in the terminal: no prompt or instructions, for a set time. Ctrl+C stops it."""
+    from .core import Agent, minutes_label
+    agent = Agent()
+    minutes = args.minutes or agent.config.get("autonomous.minutes", 5)
+    print(f"Running on its own for {minutes_label(minutes)}. It still asks before risky actions. Ctrl+C to stop.\n")
+    try:
+        agent.autonomous(minutes)
     except KeyboardInterrupt:
         agent.stop()
     print()
@@ -350,8 +362,8 @@ def main(argv=None) -> int:
     sub.add_parser("chat", help="chat in the terminal")
     a = sub.add_parser("ask", help="one-shot question from the terminal")
     a.add_argument("text", nargs="+")
-    au = sub.add_parser("auto", help="give the agent free time: it does whatever it wants")
-    au.add_argument("--rounds", type=int, default=None, help="turns before it stops (default: config, 5)")
+    au = sub.add_parser("auto", help="let the agent run on its own for a set time, with no prompt or instructions")
+    au.add_argument("-m", "--minutes", type=_minutes, default=None, help="how long it runs (default: config, 5)")
     st = sub.add_parser("setup", help="set up optional features (voice, browser, Gmail, images…)",
                         description="With no names, asks about each optional feature. With names, sets those up.")
     st.add_argument("names", nargs="*", help="e.g. voice browser gmail claude images video vision desktop hotkey")

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 import traceback
 from dataclasses import dataclass
@@ -19,22 +18,22 @@ from .plugins import Registry, Tool
 log = logging.getLogger(__name__)
 
 
-# Autonomous mode ("free time"): no task, no suggestions. The agent gets its usual memory, tools and
-# introduction, and decides for itself what to do. Permission prompts still apply as always.
-AUTONOMOUS_KICKOFF = """[Free time] Nobody has asked you anything. Your owner started you with no request: this time is
-yours. You have your memory, your tools and this computer. Do whatever you want.
+# "Run on its own": the bare model for a set time. It gets no prompt, introduction, memories or instructions,
+# only its tools. Whenever it stops before the time is up, it gets this one line and nothing else.
+IDLE_NUDGE = "You are idle, continue"
+IDLE_PAUSE = 1.0             # seconds before the nudge, so a model that keeps answering nothing can't spin
+MAX_AUTO_MINUTES = 24 * 60
+MEMORY_PLUGIN = "memory_tools"   # not offered in this mode: it starts and stays blank
 
-(Actions that normally ask your owner's permission still do. Anything you write shows up in the chat window.)"""
 
-AUTONOMOUS_NEXT = """[Free time continues] Carry on however you like. If you want to stop, say "I'm done"."""
-
-AUTONOMOUS_DONE = ("i'm done", "i am done")
+def minutes_label(minutes: float) -> str:
+    return f"{minutes:g} minute{'' if minutes == 1 else 's'}"
 
 
 class Hooks(Protocol):
     def on_event(self, kind: str, data: Any) -> None:
         """kind: token | thinking | tool_start | tool_end | status | error | image | video | done
-        | user (a request starts) | auto_round (a free-time turn starts) | reset (new conversation)"""
+        | user (a request starts) | auto_start, auto_idle, auto_done (running on its own) | reset (new conversation)"""
 
     def approve(self, tool: str, args: dict, reason: str) -> str:
         """Return "yes", "always" (for the rest of this session) or "no"."""
@@ -56,6 +55,10 @@ class ConsoleHooks:
             print(f"    🖼  picture saved: {data}", flush=True)
         elif kind == "video":
             print(f"    🎞  video saved: {data['video']}", flush=True)
+        elif kind == "auto_idle":
+            print(f"\n\n━━ {data['text']} ━━", flush=True)
+        elif kind == "auto_done":
+            print(f"\n\n━━ {data['text']} ━━", flush=True)
 
     def approve(self, tool, args, reason):
         print(f"\n⚠  Permission needed: {tool}({json.dumps(args, ensure_ascii=False)[:500]})")
@@ -204,7 +207,7 @@ class Agent:
         self.history: list[dict] = []
         self.session_allowed: set[str] = set()
         self._stop = threading.Event()
-        self._auto_cancel = threading.Event()  # Stop also ends autonomous mode (run() clears _stop each round)
+        self._auto_cancel = threading.Event()  # set by Stop, not when the time is up
         self._in_auto = False
         self._turn: dict = {}   # per-request options: model (e.g. the vision model in live mode), spoken, think
 
@@ -219,58 +222,66 @@ class Agent:
         self.thoughts.write("session", "conversation cleared")
         self.hooks.on_event("reset", None)
 
-    def autonomous(self, rounds: int | None = None, on_round=None) -> list[str]:
-        """Free time: the agent decides what to do, with no task given, for up to `rounds` turns.
-        on_round(i, total, label) is called before each turn (for the UI). Permissions still apply."""
-        rounds = max(1, int(rounds or self.config.get("autonomous.max_rounds", 5)))
-        answers, start = [], len(self.history)
+    def autonomous(self, minutes: float | None = None) -> None:
+        """Run on its own for `minutes`, with no input at all: no prompt, introduction, memories, earlier chat or
+        instructions. When the model stops before the time is up it gets IDLE_NUDGE. Permissions still apply."""
         self._auto_cancel.clear()
-        self.thoughts.write("session", f"free time started ({rounds} turns max)")
+        self._stop.clear()
+        self.config.reload_if_changed()
+        minutes = float(minutes or self.config.get("autonomous.minutes", 5))
+        if not 0 < minutes <= MAX_AUTO_MINUTES:
+            raise ValueError(f"Choose between 1 and {MAX_AUTO_MINUTES} minutes.")
+        label = minutes_label(minutes)
+        self.thoughts.write("session", f"running on its own for {label} (no prompt, memories or instructions)")
+        earlier, self.history = self.history, []
         self._in_auto = True
+        timer = threading.Timer(minutes * 60, self._time_up)
+        timer.daemon = True
+        timer.start()
         try:
-            answers = self._autonomous_rounds(rounds, on_round)
+            self.hooks.on_event("auto_start", {"minutes": minutes, "label": label})
+            self._run_bare()
+        except LLMError as e:
+            self.thoughts.write("error", str(e))
+            self.hooks.on_event("error", str(e))
         finally:
+            timer.cancel()
             self._in_auto = False
-        self._journal(answers, self.history[start:])
-        self.thoughts.write("session", "free time finished")
-        self.hooks.on_event("auto_done", None)
-        return answers
+            self.history = earlier + self.history   # so you can ask about it afterwards
+            ended = "Stopped" if self._auto_cancel.is_set() else "Time's up" if self._stop.is_set() else "Ended early"
+            self.thoughts.write("session", f"running on its own finished: {ended}")
+            self.hooks.on_event("auto_done", {"text": f"{ended} · {label}" if ended == "Time's up" else ended})
 
-    def _autonomous_rounds(self, rounds: int, on_round) -> list[str]:
-        answers: list[str] = []
-        for i in range(1, rounds + 1):
-            if self._auto_cancel.is_set():
-                break
-            on_round and on_round(i, rounds, f"Turn {i} of {rounds}")
-            self.hooks.on_event("auto_round", {"i": i, "n": rounds})
-            if self._auto_cancel.is_set():
-                break
-            answer = self.run(AUTONOMOUS_KICKOFF if i == 1 else AUTONOMOUS_NEXT)
-            answers.append(answer)
-            if self._auto_cancel.is_set() or answer.startswith("Error:"):
-                break
-            if any(d in answer.lower().replace("’", "'")[-300:] for d in AUTONOMOUS_DONE):
-                break
-        return answers
+    def _time_up(self) -> None:
+        self._stop.set()
+        cancel = getattr(self.hooks, "cancel_approval", None)   # nobody answered in time: that's a no
+        if cancel:
+            cancel()
 
-    def _journal(self, answers: list[str], turns: list[dict], keep: int = 3) -> None:
-        """Remember what happened in this free-time session (facts only; keeps the last `keep`)."""
-        used: list[str] = []
-        for m in turns:
-            for c in m.get("tool_calls") or []:
-                name = (c.get("function") or {}).get("name", "")
-                if name and name not in used:
-                    used.append(name)
-        said = [" ".join(re.sub(r"[*#`>_]", "", a).split())[:90] for a in answers if a and a.strip()]
-        if not used and not said:
-            return
-        old = [e for e in self.memory.entries() if " free-time] " in e]
-        for e in old[: max(0, len(old) - keep + 1)]:
-            self.memory.remove(e.split("] ", 1)[-1])
-        note = f"In free time I used: {', '.join(used[:10]) or 'no tools'}."
-        if said:
-            note += f' I ended by saying: "{said[-1]}"'
-        self.memory.add(note, category="free-time")
+    def _run_bare(self) -> None:
+        # Ollama only answers if there is a message, so the model starts from an empty one.
+        self.history.append({"role": "user", "content": ""})
+        while not self._stop.is_set():
+            reply = self._call_model(self._tools())
+            if self._stop.is_set():                 # cut off mid-reply: keep the text, not half-made tool calls
+                self.history.append({"role": "assistant", "content": reply.content})
+                self.hooks.on_event("done", reply.content)
+                return
+            self.history.append(reply.as_message())
+            for call in reply.tool_calls:
+                result = self._execute(call)
+                self.history.append({"role": "tool", "tool_name": call["name"], "content": result})
+                if self._stop.is_set():
+                    return
+            if reply.tool_calls:
+                continue
+            self.thoughts.write("answer", reply.content)
+            self.hooks.on_event("done", reply.content)
+            if self._stop.wait(IDLE_PAUSE):
+                return
+            self.thoughts.write("user", IDLE_NUDGE)
+            self.history.append({"role": "user", "content": IDLE_NUDGE})
+            self.hooks.on_event("auto_idle", {"text": IDLE_NUDGE})
 
     def run(self, user_text: str, images: list[str] | None = None, offer_tools: bool = True, *,
             display: str | None = None, model: str | None = None, spoken: bool = False,
@@ -294,9 +305,8 @@ class Agent:
 
     def _run(self, user_text: str, images: list[str] | None, offer_tools: bool, display: str | None) -> str:
         self._stop.clear()
-        if not self._in_auto:
-            self.hooks.on_event("user", {"text": display if display is not None else user_text,
-                                         "images": len(images or [])})
+        self.hooks.on_event("user", {"text": display if display is not None else user_text,
+                                     "images": len(images or [])})
         if self.config.reload_if_changed():
             self.thoughts.write("session", "config.toml changed; settings reloaded")
         self.thoughts.write("user", user_text)
@@ -307,7 +317,7 @@ class Agent:
         max_steps = int(self.config.get("agent.max_steps", 15))
         try:
             for step in range(max_steps + 1):
-                tools = [] if self._chat_only() else self.registry.visible(self.ctx)
+                tools = self._tools()
                 use_tools = offer_tools and step < max_steps
                 if offer_tools and not use_tools:
                     self.history.append({"role": "user", "content":
@@ -338,8 +348,41 @@ class Agent:
     def _chat_only(self) -> bool:
         return self.model_name() in self.llm.no_tools
 
+    def _tools(self) -> list[Tool]:
+        """The tools the model can use right now."""
+        if self._chat_only():
+            return []
+        tools = self.registry.visible(self.ctx)
+        return [t for t in tools if t.plugin != MEMORY_PLUGIN] if self._in_auto else tools
+
+    def _bare_messages(self) -> list[dict]:
+        """What the model sees when it runs on its own: what it did itself (the newest that fits), nothing else.
+        The empty system message keeps Ollama from adding a system prompt stored with the model."""
+        budget = (int(self.config.get("llm.num_ctx", 12288)) * 3
+                  - len(json.dumps([t.schema() for t in self._tools()])) - 1500 * 3)
+        hist = self.history[1:]
+        # always keep the newest step whole: the last message, or the last tool calls with their results
+        last = max((i for i, m in enumerate(hist) if m["role"] != "tool"), default=0)
+        msgs = hist[last:]
+
+        def size(m):
+            return len(m.get("content") or "") + len(json.dumps(m.get("tool_calls", "")))
+        used = sum(map(size, msgs))
+        for m in reversed(hist[:last]):
+            if m["role"] == "tool" and len(m["content"]) > 600:
+                m = {**m, "content": m["content"][:600] + "\n…[shortened]"}
+            if used + size(m) > budget:
+                break
+            msgs.insert(0, m)
+            used += size(m)
+        while msgs and msgs[0]["role"] == "tool":
+            msgs.pop(0)
+        return [{"role": "system", "content": ""}, self.history[0]] + msgs
+
     def _messages(self) -> list[dict]:
-        tools = [] if self._chat_only() else self.registry.visible(self.ctx)
+        if self._in_auto:
+            return self._bare_messages()
+        tools = self._tools()
         system = build_system_prompt(self.config, self.memory, self.registry, self.ctx)
         if self._chat_only():
             system += (f"\n## IMPORTANT: chat only\nThe current model ({self.model_name()}) can't call tools, "
@@ -404,11 +447,13 @@ class Agent:
     def _execute(self, call: dict) -> str:
         name, args = call["name"], call.get("arguments") or {}
         tool = self.registry.tools.get(name)
+        if tool and self._in_auto and tool.plugin == MEMORY_PLUGIN:
+            tool = None
         self.thoughts.write("tool call", {"tool": name, "args": args})
         self.hooks.on_event("tool_start", {"name": name, "args": args})
         if tool is None or (tool.available and not tool.available(self.ctx)):
             import difflib
-            names = [t.name for t in self.registry.visible(self.ctx)]
+            names = [t.name for t in self._tools()]
             close = difflib.get_close_matches(name, names, n=2, cutoff=0.5)
             result = (f"Error: unknown or unavailable tool '{name}'."
                       + (f" Did you mean {' or '.join(close)}?" if close else f" Available tools: {', '.join(names)}."))
@@ -418,10 +463,13 @@ class Agent:
                 result = f"Denied: '{name}' is disabled in the owner's settings."
             elif level in ("ask", "ask!") and not (level == "ask" and name in self.session_allowed):
                 answer = self.hooks.approve(name, args, reason)
+                if self._stop.is_set():   # answered after Stop, or after the time ran out
+                    answer = "no"
                 self.thoughts.write("permission", f"{name}: {answer}")
                 if answer == "always" and level == "ask":
                     self.session_allowed.add(name)
                 result = self._invoke(tool, args) if answer in ("yes", "always") else (
+                    "Denied." if self._in_auto else
                     "The owner DENIED this action. Do not try to achieve it another way; "
                     "ask the owner how they'd like to proceed.")
             else:

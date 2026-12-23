@@ -149,13 +149,14 @@ class Hub:
                 if not self.agent._in_auto:
                     self._notify({"title": f"{self.agent.config.get('agent.name', 'Atlas')} finished",
                                   "body": _short(text, 180) or "Done.", "tag": "done", "type": "done"})
-            elif kind == "auto_round":
-                item = {"k": "note", "text": f"Free time · turn {data['i']} of {data['n']}"}
+            elif kind in ("auto_start", "auto_idle", "auto_done"):
+                text = f"Running on its own · {data['label']}" if kind == "auto_start" else data["text"]
+                item = {"k": "note", "text": text}
                 self.items.append(item)
                 ev = {"t": "item", "item": item}
-            elif kind == "auto_done":
-                self._notify({"title": "Free time finished", "body": "See what the agent did.", "tag": "done",
-                              "type": "done"})
+                if kind == "auto_done":
+                    self._notify({"title": f"{self.agent.config.get('agent.name', 'Atlas')} finished running on its own",
+                                  "body": "See what it did.", "tag": "done", "type": "done"})
             elif kind == "reset":
                 self.items.clear()
                 ev = {"t": "reset"}
@@ -186,6 +187,8 @@ class Hub:
             self._answer = "no"
             self._answered.clear()
             self._send({"t": "approval", "req": req})
+            if self.agent._stop.is_set():   # stopped, or out of time, just as it asked
+                self._answered.set()
         if self.local_ask:
             self.local_ask(req)
         self._notify({"title": f"Allow {tool}?", "body": _short(reason or args, 180), "tag": "approval",
@@ -232,14 +235,14 @@ class Hub:
             return "The agent couldn't start that request."
         return ""
 
-    def start_auto(self, rounds: int | None = None) -> str:
+    def start_auto(self, minutes: float | None = None) -> str:
         with self.lock:
             if self.busy:
                 return "The agent is busy."
-            self.busy = True
-        if not (self.runner and self.runner({"kind": "auto", "rounds": rounds})):
+            self.set_busy(True)   # tells the phones too, so they show Stop
+        if not (self.runner and self.runner({"kind": "auto", "minutes": minutes})):
             self.set_busy(False)
-            return "The agent couldn't start free time."
+            return "The agent couldn't start running on its own."
         return ""
 
     def new_chat(self) -> str:
@@ -249,8 +252,13 @@ class Hub:
 
     def stop(self) -> None:
         self.agent.stop()
-        if self.pending:
-            self.answer(self.pending["id"], "no")
+        self.cancel_approval()
+
+    def cancel_approval(self) -> None:
+        """Answer a waiting permission request with no (stopped, or out of time)."""
+        pending = self.pending
+        if pending:
+            self.answer(pending["id"], "no")
 
 
 class HubHooks:
@@ -266,6 +274,9 @@ class HubHooks:
 
     def approve(self, tool, args, reason):
         return self.hub.approve(tool, args, reason)
+
+    def cancel_approval(self):
+        self.hub.cancel_approval()
 
 
 class ThreadRunner:
@@ -285,7 +296,7 @@ class ThreadRunner:
                 agent.run(job["text"], job.get("images"), display=job.get("display"), model=job.get("model"),
                           spoken=job.get("spoken", False), think=job.get("think"))
             elif job["kind"] == "auto":
-                agent.autonomous(job.get("rounds"))
+                agent.autonomous(job.get("minutes"))
             elif job["kind"] == "new":
                 agent.reset()
                 return
