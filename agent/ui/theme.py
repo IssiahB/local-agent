@@ -111,6 +111,9 @@ TOOL_LABELS = {
     "click": "Clicked", "type_text": "Typed", "press_keys": "Pressed keys", "scroll": "Scrolled",
     "list_windows": "Checked open windows", "focus_window": "Switched window", "clipboard": "Used the clipboard",
     "ask_claude": "Asked Claude", "generate_image": "Made a picture", "generate_video": "Made a video", "look_at_image": "Looked at a picture",
+    "browser_open": "Opened a page", "browser_read": "Read the page", "browser_click": "Clicked on the page",
+    "browser_type": "Typed on the page", "browser_back": "Went back", "browser_screenshot": "Looked at the page",
+    "browser_close": "Closed the browser",
 }
 
 

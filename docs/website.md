@@ -32,7 +32,7 @@ Chat, files, shell, web search, and memory are always on. Everything else is a p
 - **Files and shell:** reads, writes, and organizes files, and runs commands in bash or PowerShell.
 - **The web:** searches, then drives a real browser it can click through, fill forms in, and test sites with.
 - **Gmail:** reads your mail and writes drafts. It has no way to send.
-- **Your desktop:** mouse and keyboard control, asking each time.
+- **Your desktop:** mouse, keyboard, and window control, asking each time (on Linux it needs an X11 session).
 
 ### Sees, talks, and creates
 
@@ -43,7 +43,7 @@ Chat, files, shell, web search, and memory are always on. Everything else is a p
 
 ### Fits how you work
 
-- A desktop app with a live thoughts panel, a quick-ask hotkey popup, and a terminal chat.
+- A desktop app with a live thoughts panel and light and dark themes, a quick-ask hotkey popup, and a terminal chat. It can start quietly when you log in.
 - An Android phone app over Tailscale, so you can use it from anywhere.
 - A “run on its own” mode: choose 2, 5, 10, or any number of minutes, and the bare model runs with no prompt, memories, or instructions. If it stops early, all it hears is “You are idle, continue.”
 - An optional “Ask Claude” for hard problems.
