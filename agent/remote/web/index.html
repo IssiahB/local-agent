@@ -32,7 +32,13 @@
     <button id="menu-btn" class="icon" aria-label="Menu">⋮</button>
   </header>
   <div id="menu" class="menu" hidden>
-    <button data-act="auto">▶ Free time (it does what it wants)</button>
+    <div class="menu-label">▶ Run on its own for</div>
+    <div class="menu-row">
+      <button data-act="auto" data-min="2">2 min</button>
+      <button data-act="auto" data-min="5">5 min</button>
+      <button data-act="auto" data-min="10">10 min</button>
+      <button data-act="auto" data-min="">Custom</button>
+    </div>
     <button data-act="new">New chat</button>
     <button data-act="speak">🔊 Read replies aloud: <span id="speak-state">off</span></button>
     <button data-act="notify">🔔 Notifications: <span id="notify-state">off</span></button>

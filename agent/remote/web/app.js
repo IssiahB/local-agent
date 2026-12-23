@@ -708,7 +708,14 @@ document.addEventListener("DOMContentLoaded", () => {
   menu.querySelectorAll("button").forEach((b) => (b.onclick = async () => {
     const act = b.dataset.act;
     try {
-      if (act === "auto") { await api("/api/auto", {}); toast("Free time started: it chooses what to do. Stop ends it."); }
+      if (act === "auto") {
+        const answer = b.dataset.min || prompt("Run on its own for how many minutes?", "15");
+        if (answer === null) return;
+        const minutes = Number(answer);
+        if (!(minutes > 0)) { toast("Type a number of minutes."); return; }
+        await api("/api/auto", { minutes });
+        toast(`Running on its own for ${minutes} min. Stop ends it.`);
+      }
       if (act === "new") await api("/api/new", {});
       if (act === "speak") { prefs.speak = !prefs.speak; updateMenu(); }
       if (act === "notify") await enablePush();

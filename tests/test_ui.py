@@ -78,31 +78,44 @@ def test_panels_keep_scroll_position_while_streaming(make_agent, fake_ollama):
     assert tb.value() == tb.maximum()
 
 
-def test_run_on_its_own_button(make_agent, fake_ollama):
+def test_run_on_its_own_button(make_agent, fake_ollama, monkeypatch):
     import time
-    from agent import config as cfg
-    from PySide6.QtWidgets import QApplication
+    from agent import config as cfg, core
+    from PySide6.QtWidgets import QApplication, QInputDialog
+    monkeypatch.setattr(core, "IDLE_PAUSE", 0.01)
     cfg.ensure_user_files()
-    cfg.CONFIG_FILE.write_text(f'[llm]\nhost = "{fake_ollama.url}"\n[autonomous]\nmax_rounds = 2\n')
+    cfg.CONFIG_FILE.write_text(f'[llm]\nhost = "{fake_ollama.url}"\n')
     app = QApplication.instance() or QApplication([])
     from agent.ui.main_window import MainWindow
-    from agent.ui.theme import render_transcript, PALETTES
     w = MainWindow()
-    fake_ollama.replies += [{"content": "**Disk check** fine"}, {"content": "**Updates** none"},
-                            {"content": "- Disk fine\n- No updates"}]
-    w.auto_btn.click()
-    assert not w.auto_btn.isEnabled() and w.stop_btn.isEnabled()
-    t = time.monotonic()
-    while w.worker.isRunning() and time.monotonic() - t < 20:
+
+    def pump(until):
+        t = time.monotonic()
+        while not until() and time.monotonic() - t < 20:
+            app.processEvents()
+            time.sleep(0.02)
         app.processEvents()
-        time.sleep(0.02)
-    app.processEvents()
+
+    choices = {a.text(): a for a in w.auto_btn.menu().actions()}
+    assert list(choices) == ["2 minutes", "5 minutes", "10 minutes", "Custom…"]
+    fake_ollama.replies += [{"content": "Nothing to do."}]
+    choices["2 minutes"].trigger()
+    assert not w.auto_btn.isEnabled() and w.stop_btn.isEnabled()
+    pump(lambda: ["note", "You are idle, continue"] in w.transcript)
+    assert "left" in w.auto_btn.text()
+    w.stop_btn.click()
+    pump(lambda: w.auto_btn.isEnabled())
     notes = [x[1] for x in w.transcript if x[0] == "note"]
-    assert notes == ["Running on its own · Turn 1 of 2", "Turn 2 of 2"]
-    assert w.auto_btn.isEnabled() and not w.stop_btn.isEnabled()
-    assert "[Free time] Turn 2 of 2" in w.thoughts.toPlainText()
-    assert "▶ Turn 2 of 2" in render_transcript(w.transcript, PALETTES["dark"], "Atlas", False)
-    assert "Autonomous mode" not in render_transcript(w.transcript, PALETTES["dark"], "Atlas", False)
+    assert notes[0] == "Running on its own · 2 minutes" and notes[-1] == "Stopped"
+    assert not [x for x in w.transcript if x[0] == "user"]
+    assert w.auto_btn.text() == "▶ Run on its own" and not w.stop_btn.isEnabled()
+    assert "Running on its own · 2 minutes" in w.thoughts.toPlainText()
+
+    asked = []
+    monkeypatch.setattr(w, "run_autonomous", asked.append)
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *a: (25, True))
+    choices["Custom…"].trigger()
+    assert asked == [25]
 
 
 def test_generated_image_shows_in_chat(tmp_path):

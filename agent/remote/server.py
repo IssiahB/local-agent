@@ -259,7 +259,15 @@ class _Handler(BaseHTTPRequestHandler):
                 err = hub.new_chat()
                 self._json({"error": err} if err else {"ok": True}, 409 if err else 200)
             elif path == "/api/auto":
-                err = hub.start_auto(int(body["rounds"]) if body.get("rounds") else None)
+                from ..core import MAX_AUTO_MINUTES
+                try:
+                    minutes = float(body["minutes"]) if "minutes" in body else None
+                except (TypeError, ValueError):
+                    minutes = 0
+                if minutes is not None and not 0 < minutes <= MAX_AUTO_MINUTES:
+                    self._error(f"Choose between 1 and {MAX_AUTO_MINUTES} minutes.")
+                    return
+                err = hub.start_auto(minutes)
                 self._json({"error": err} if err else {"ok": True}, 409 if err else 200)
             elif path == "/api/presence":
                 if body.get("visible"):

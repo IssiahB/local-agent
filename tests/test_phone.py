@@ -131,6 +131,17 @@ def test_stop_denies_a_waiting_request(hub_agent, fake_ollama, tmp_path):
     assert not (tmp_path / "x").exists()
 
 
+def test_time_running_out_closes_a_waiting_request(hub_agent, fake_ollama, tmp_path):
+    hub, agent = hub_agent
+    fake_ollama.replies = [{"tool_calls": [("write_file", {"path": str(tmp_path / "x"), "content": "x"})]}]
+    assert hub.start_auto(0.02) == ""                        # 1.2 seconds, and nobody answers
+    assert wait_for(lambda: hub.pending is not None)
+    assert wait_for(lambda: not hub.busy)
+    assert hub.pending is None and not (tmp_path / "x").exists()
+    notes = [i["text"] for i in hub.items if i["k"] == "note"]
+    assert notes[0].startswith("Running on its own") and notes[-1].startswith("Time's up")
+
+
 def test_push_only_when_nobody_is_looking(hub_agent):
     hub, agent = hub_agent
     sent = []
@@ -373,6 +384,22 @@ def test_phone_app_in_a_browser(server, fake_ollama, tmp_path):
         fake_ollama.replies = [{"content": "Typed at the desk"}]
         hub.submit("from the pc")
         page.wait_for_function("document.body.innerText.includes('Typed at the desk')")
+        # run on its own for a custom time, then stop it; nonsense times are refused
+        assert wait_for(lambda: not hub.busy)
+        started = []
+        real = hub.start_auto
+        hub.start_auto = lambda minutes=None: started.append(minutes) or real(minutes)
+        for bad in ("0", "-3", "99999", "nan", "soon"):
+            assert "error" in page.evaluate(
+                "m => fetch('/api/auto', {method: 'POST', headers: {'Content-Type': 'application/json'}, "
+                "body: JSON.stringify({minutes: m})}).then((r) => r.json())", bad)
+        assert not started
+        page.once("dialog", lambda d: d.accept("7"))
+        page.click("#menu-btn")
+        page.click("[data-act=auto][data-min='']")
+        page.wait_for_function("document.body.innerText.includes('Running on its own · 7 minutes')")
+        page.click("#stop-btn")
+        assert wait_for(lambda: not hub.busy) and started == [7]
         page.screenshot(path=str(tmp_path / "phone.png"))
         browser.close()
     assert not errors, errors

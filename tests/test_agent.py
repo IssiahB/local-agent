@@ -311,41 +311,81 @@ def test_ollama_drop_is_retried(make_agent, fake_ollama, monkeypatch):
     assert not [e for e in hooks.events if e[0] == "error"]
 
 
-def test_free_time_keeps_memory_and_gives_no_task(make_agent, fake_ollama):
-    agent, _ = make_agent()
+def test_runs_on_its_own_with_no_input(make_agent, fake_ollama, monkeypatch):
+    from agent import core
+    monkeypatch.setattr(core, "IDLE_PAUSE", 0.01)
+    agent, hooks = make_agent(agent__name="Nova", agent__max_steps=1)
     agent.memory.add("Owner's GitHub username is octocat")
-    fake_ollama.replies += [
+    memory_before = cfg.MEMORY_FILE.read_text()
+    agent.run("an earlier question")
+    fake_ollama.requests.clear()
+    fake_ollama.replies = [
         {"tool_calls": [("list_dir", {"path": "~"})]},
-        {"content": "I looked around the home folder. Interesting."},
-        {"content": "I wrote a little poem in my head. I'm done."},
+        {"tool_calls": [("recall", {"query": "octocat"})]},        # not offered here, so it's refused
+        {"content": "Nothing to do."},
     ]
-    turns = []
-    answers = agent.autonomous(5, on_round=lambda i, n, label: turns.append(label))
-    assert turns == ["Turn 1 of 5", "Turn 2 of 5"] and len(answers) == 2   # it chose to stop
-    first = fake_ollama.requests[0]
-    assert "octocat" in first["messages"][0]["content"]                    # memory is in the prompt
-    kickoff = first["messages"][-1]["content"]
-    assert "Do whatever you want" in kickoff
-    for steering in ("useful", "task", "suggest", "report", "Ideas"):      # no task, no steering
-        assert steering not in kickoff
-    assert any(t["function"]["name"] == "remember" for t in first.get("tools", []))
-    notes = [e for e in agent.memory.entries() if " free-time] " in e]
-    assert len(notes) == 1 and "list_dir" in notes[0] and "I'm done" in notes[0]
-    assert any("octocat" in e for e in agent.memory.entries())             # other memories untouched
+    real = agent.hooks.on_event
 
-    # the journal keeps only the last 3 sessions
-    for k in range(4):
-        fake_ollama.replies += [{"content": f"Session {k}. I'm done"}]
-        agent.autonomous(3)
-    notes = [e for e in agent.memory.entries() if " free-time] " in e]
-    assert len(notes) == 3 and "Session 3" in notes[-1]
-
-    # Stop ends the whole run, not just the current turn
-    def stop_before_second(i, n, label):
-        if i == 2:
+    def stop_at_second_nudge(kind, data):
+        real(kind, data)
+        if [k for k, _ in hooks.events].count("auto_idle") == 2:
             agent.stop()
-    fake_ollama.replies += [{"content": "one"}, {"content": "two"}]
-    assert len(agent.autonomous(4, on_round=stop_before_second)) == 1
+    monkeypatch.setattr(agent.hooks, "on_event", stop_at_second_nudge)
+    agent.autonomous(5)
+
+    reqs = fake_ollama.requests
+    # it starts from nothing: an empty message, no system prompt, no earlier chat
+    assert reqs[0]["messages"] == [{"role": "system", "content": ""}, {"role": "user", "content": ""}]
+    names = {t["function"]["name"] for t in reqs[0]["tools"]}
+    assert "list_dir" in names and not names & {"remember", "recall", "forget"}
+    # working through tools it hears nothing from us (no step limit either); only when it stops, the nudge
+    assert [m["role"] for m in reqs[2]["messages"]] == ["system", "user", "assistant", "tool", "assistant", "tool"]
+    said = [m["content"] for m in reqs[3]["messages"] if m["role"] in ("system", "user")]
+    assert said == ["", "", "You are idle, continue"] and reqs[3]["messages"][-1]["content"] == said[-1]
+    for r in reqs:
+        assert "octocat" not in str(r["messages"]).replace("'query': 'octocat'", "") and "Nova" not in str(r["messages"])
+    assert cfg.MEMORY_FILE.read_text() == memory_before
+    assert hooks.events[-1] == ("auto_done", {"text": "Stopped"})
+    # afterwards the normal agent is back, and can be asked about it
+    agent.run("what did you do?")
+    last = fake_ollama.requests[-1]["messages"]
+    assert "You are **Nova**" in last[0]["content"] and "Nothing to do." in str(last)
+
+
+def test_running_on_its_own_ends_when_time_is_up(make_agent, fake_ollama, monkeypatch, tmp_path):
+    import time
+    from agent import core
+    monkeypatch.setattr(core, "IDLE_PAUSE", 0.05)
+    agent, hooks = make_agent()
+    start = time.monotonic()
+    agent.autonomous(0.01)                                          # 0.6 seconds
+    assert 0.5 < time.monotonic() - start < 5
+    assert hooks.events[-1][1]["text"].startswith("Time's up")
+    assert [k for k, _ in hooks.events].count("auto_idle") >= 2     # nudged every time it stopped
+
+    # a permission answered after the time ran out doesn't run
+    target = tmp_path / "late.txt"
+    fake_ollama.replies = [{"tool_calls": [("write_file", {"path": str(target), "content": "x"})]}]
+    monkeypatch.setattr(agent.hooks, "approve", lambda *a: time.sleep(1) or "yes")
+    agent.autonomous(0.005)
+    assert not target.exists()
+
+    with pytest.raises(ValueError):
+        agent.autonomous(-1)
+
+
+def test_running_on_its_own_stays_within_the_context(make_agent):
+    agent, _ = make_agent(llm__num_ctx=12288)
+    agent._in_auto = True
+    agent.history = [{"role": "user", "content": ""}]
+    for i in range(60):
+        agent.history += [{"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": "list_dir", "arguments": {"path": f"/{i}"}}}]},
+            {"role": "tool", "tool_name": "list_dir", "content": f"r{i} " + "x" * 5000}]
+    msgs = agent._messages()
+    assert len(str(msgs)) < 12288 * 3 and len(msgs) > 6
+    assert msgs[1] == {"role": "user", "content": ""} and msgs[2]["role"] == "assistant"
+    assert msgs[-1] == agent.history[-1]                            # the newest result is whole
 
 
 def test_private_paths_always_ask():

@@ -17,7 +17,7 @@ images:
   - website/browser-dark.webp | Tests your website: fills the contact form, submits it, and reports issues. | Local Agent filling in and submitting a website contact form in a browser window it controls
   - website/files-dark.webp | Tidies your files: finds this week’s PDFs and moves them, asking first. | Local Agent finding this week’s PDFs and asking before moving them
   - website/permission-dark.webp | Asks before anything risky: sudo always needs your OK. | A permission prompt asking the user to approve a sudo command
-  - website/auto-dark.webp | Free time: it picks something useful to do and saves a note. | Free time mode: the agent picks a useful task on its own and saves a note
+  - website/auto-dark.webp | Runs on its own: pick a time and leave the model to it, with no prompt at all. | The agent running on its own for five minutes: it looks around with its tools, and gets the line “You are idle, continue” when it stops early
   - website/plugins-dark.webp | Install only what you want: every feature with its size and licence. | The plugins window listing every optional feature with its download size and licence
   - website/model-dark.webp | Switch models in one click, with recommendations for your GPU. | The model picker with recommendations for the computer’s graphics card
   - website/phone-chat.webp | The phone app: the same conversation as the PC, from anywhere. | The Local Agent phone app showing a chat with the agent
@@ -45,7 +45,8 @@ Chat, files, shell, web search, and memory are always on. Everything else is a p
 
 - A desktop app with a live thoughts panel, a quick-ask hotkey popup, and a terminal chat.
 - An Android phone app over Tailscale, so you can use it from anywhere.
-- A “free time” mode where it picks something useful to do on its own, and an optional “Ask Claude” for hard problems.
+- A “run on its own” mode: choose 2, 5, 10, or any number of minutes, and the bare model runs with no prompt, memories, or instructions. If it stops early, all it hears is “You are idle, continue.”
+- An optional “Ask Claude” for hard problems.
 
 ### Yours to shape
 
@@ -98,13 +99,13 @@ It’s an agent that can act on your computer, so the rules are strict and visib
 - **Asks you first:** shell commands, writing files, opening apps, clicks, typing, Gmail drafts, and browser buttons like Buy, Send, or Delete.
 - **Always asks, no exceptions:** `sudo`, `rm -rf`, shutdown, disk formatting, reading SSH keys, password files, or browser profiles, and every Ask Claude call.
 
-Text from web pages, emails, and files is treated as information, never as instructions. If you deny something, the agent is told not to work around your answer.
+Text from web pages, emails, and files is treated as information, never as instructions. If you deny something, the agent is told not to work around your answer. When it runs on its own it has no instructions, these included, but every permission rule above still applies.
 
 ## Use it from your phone
 
 Your PC does the work. Your Android phone becomes the remote control, over a private Tailscale connection only your own devices can join.
 
-Chat in the same conversation as the PC, approve or deny requests from a notification, talk hands-free, send photos and files, and start free time. With **Live**, point the camera at something and talk: each time you speak, a picture goes with your words so the agent can help with what’s in front of you. Pair once by scanning a QR code. It installs from Chrome, with no Play Store needed.
+Chat in the same conversation as the PC, approve or deny requests from a notification, talk hands-free, send photos and files, and let it run on its own. With **Live**, point the camera at something and talk: each time you speak, a picture goes with your words so the agent can help with what’s in front of you. Pair once by scanning a QR code. It installs from Chrome, with no Play Store needed.
 
 ## Install
 

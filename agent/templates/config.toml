@@ -21,8 +21,9 @@ keep_alive = "15m"                # keep model in VRAM this long after last use
 max_tool_output_chars = 6000
 
 [autonomous]
-# "Run on its own" (free time): no request, the agent does whatever it wants. Permission prompts still apply.
-max_rounds = 5            # turns before it stops (it can stop sooner by saying "I'm done")
+# "Run on its own": the bare model for a set time, with no prompt, introduction, memories or instructions.
+# If it stops before the time is up it gets "You are idle, continue". Permission prompts still apply.
+minutes = 5               # how long it runs when you don't pick a time (local-agent auto)
 
 [images]
 # Image generation with a free, open model (install with: local-agent setup-images).
